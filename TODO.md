@@ -148,11 +148,11 @@ privacy policy (`href="#"`) — a real URL stays a launch blocker.
 - [ ] Optional: a "Your passport" mention in the order/fitting paperwork so
   customers know to expect the QR card.
 - [ ] **Homepage passport sections (`#passport`, `#passport-benefits`, added
-  2026-09-14):** the benefit copy states that a passported pair is covered by
-  the manufacturer's warranty and that resale transfers the record to the new
-  owner. Both are the client's own claims — confirm the exact wording (and the
-  warranty terms) before launch, in line with the no-unverified-claims rule
-  above.
+  2026-09-14):** the benefit copy states that resale transfers the record to
+  the new owner: the client's own claim, to confirm before launch. The warranty
+  is decided (CEO, 10 Dec 2026): Smooth Optics' own 1-year warranty from
+  delivery, never a PENTAX or manufacturer's warranty; the home page, the
+  brochure and returns.html say so.
 - [x] **Demo form and configurator now have a backend** (2026-09-14):
   both POST to `/api/lead`; every client-side check is repeated server-side
   and enquiries are stored, listed in `/manage` and forwarded to the CRM.

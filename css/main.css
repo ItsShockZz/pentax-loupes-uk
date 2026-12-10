@@ -2627,23 +2627,22 @@ p a:not(.btn):not(.text-link),
 @media (max-width: 780px) { .footer__legal { margin-inline: auto; text-align: center; } }
 
 /* ---------------------------------------------------------------------- */
-/* Customer order (/order) and its status page (/order/<token>). Both     */
-/* load css/book.css and reuse the booking page's bk-* look; only what    */
-/* that lacks is here. Selectors that change a bk-* rule carry two        */
-/* classes, because book.css loads after this file.                       */
+/* A customer's order at its private link (/order/<token>): signing it,  */
+/* then its page. Loads css/book.css and reuses the booking page's bk-*   */
+/* look; only what that lacks is here. Selectors that change a bk-* rule  */
+/* carry two classes, because book.css loads after this file.             */
 /* ---------------------------------------------------------------------- */
 .od-span { grid-column: 1 / -1; }
 .bk-grid > .bk-fieldset { margin-bottom: 0; }
 .od-hint { font-size: 0.8rem; color: var(--muted); }
 .od-hint--below { display: block; margin: 8px 0 0; }
 
-/* Longer answers (frame colour, LED light, register): wider chips that wrap. */
+/* Longer answers (what they are buying for): wider chips that wrap. */
 .bk-times.od-options { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 .od-option .bk-time__inner { height: auto; min-height: 48px; padding: 10px 14px; border-radius: 14px; text-align: center; line-height: 1.3; }
 .bk-chip input[aria-invalid="true"] + span { border-color: var(--danger); }
 .bk-consent:has(input[aria-invalid="true"]) { border-color: var(--danger); }
 
-textarea.bk-input { min-height: 120px; resize: vertical; line-height: 1.5; }
 .bk-consent.od-check { margin: 0; }
 .od-reveal:not([hidden]) { margin-top: 16px; }
 .od-ticks .bk-consent { margin: 0 0 10px; }
@@ -2660,7 +2659,7 @@ textarea.bk-input { min-height: 120px; resize: vertical; line-height: 1.5; }
 .od-summary__list { margin: 8px 0 0; padding-left: 1.2em; color: var(--danger); font-size: 0.9rem; }
 .od-summary__link { color: var(--danger); text-decoration: underline; text-underline-offset: 0.18em; }
 
-/* The agreement: the whole text in a box that scrolls on its own. */
+/* Our terms: the whole text in a box that scrolls on its own. */
 .od-agreement__title { margin: 0; font-size: 1rem; font-weight: 600; color: var(--ink); }
 .od-agreement__version { margin: 2px 0 0; font-size: 0.82rem; color: var(--muted); }
 .od-agreement {
@@ -2671,6 +2670,32 @@ textarea.bk-input { min-height: 120px; resize: vertical; line-height: 1.5; }
 }
 .od-agreement:focus-visible { outline: 2px solid var(--pentax-blue); outline-offset: 2px; }
 .od-actions .od-notice { margin: 0 0 14px; }
+
+/* The text they sign, drawn from its light markup: the order summary, the
+   terms in their box, the annex, the key terms and the signature statement. */
+.od-doc { color: var(--ink); font-size: 0.92rem; line-height: 1.6; }
+.od-doc p { margin: 0 0 10px; }
+.od-doc h2, .od-doc h3, .od-doc h4 { margin: 18px 0 8px; color: var(--ink); font-weight: 600; line-height: 1.35; scroll-margin-top: 96px; }
+.od-doc h2 { font-size: 1.06rem; }
+.od-doc h3 { font-size: 0.98rem; }
+.od-doc h4 { font-size: 0.92rem; }
+.od-doc > h2:first-child, .od-doc > h3:first-child { margin-top: 0; }
+.od-doc h2.bk-step { margin: 0 0 16px; }
+.od-doc__list { margin: 0 0 12px; padding-left: 1.2em; }
+.od-doc__list li { margin: 0 0 6px; }
+.od-doc strong { font-weight: 600; }
+.od-agreement.od-doc { white-space: normal; max-height: 24rem; }
+.od-keyterms { border-color: var(--pentax-blue); }
+.od-edit-line { margin: 12px 0 0; font-size: 0.9rem; color: var(--muted); }
+.od-changed { border-color: #f5b85c; color: var(--ink); font-weight: 600; }
+.od-intro { margin-top: -4px; }
+.od-lead { margin: -6px 0 14px; }
+.od-above-button { margin: 16px 0 14px; padding: 12px 14px; border-left: 3px solid var(--pentax-blue); background: var(--bg-raised-2); color: var(--ink); font-size: 0.9rem; line-height: 1.55; }
+/* The sign button is inactive until every box is ticked and a name typed; pressing it then says what is missing. */
+.bk-submit[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.bk-submit[aria-disabled="true"]:hover { background: var(--ink); color: #0a0a0c; }
+.od-sign-error { margin-top: 12px; }
+.od-ticks .bk-error { margin: 0 0 4px; }
 
 /* The status page. */
 .bk-step:focus { outline: none; }
@@ -2689,6 +2714,20 @@ textarea.bk-input { min-height: 120px; resize: vertical; line-height: 1.5; }
 .od-paid { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
 .od-done { margin: 20px 0 0; color: var(--success); font-weight: 600; outline: none; }
 .od-contact { margin: 4px 0 0; }
+.od-footer { margin: 0; line-height: 1.6; }
+.od-amounts { margin: 0 0 14px; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.od-invoice-sent { color: var(--ink); }
+.od-pay { margin: 18px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
+.od-pay__title { margin: 0 0 12px; font-size: 1rem; font-weight: 600; color: var(--ink); }
+.od-pay__value { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.od-copy {
+  min-height: 44px; padding: 4px 16px; border: 1px solid var(--line-strong); border-radius: 999px;
+  background: transparent; color: var(--ink); font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer;
+}
+.od-copy:hover { border-color: var(--ink); }
+.od-copy:focus-visible { outline: 2px solid var(--pentax-blue); outline-offset: 2px; }
+.od-copy-area { position: fixed; top: 0; left: -9999px; opacity: 0; }
+.od-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (min-width: 640px) {
   .od-list { grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); gap: 10px 16px; }
   .od-list dd { margin: 0; }

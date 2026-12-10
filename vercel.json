@@ -95,6 +95,15 @@
       ]
     },
     {
+      "source": "/legal/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
       "source": "/passport.html",
       "headers": [
         {

@@ -10,18 +10,17 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 <link rel="preload" href="/fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin />
-<link rel="stylesheet" href="/css/main.css?v=20261210a" />
+<link rel="stylesheet" href="/css/main.css?v=20261210d" />
 <link rel="stylesheet" href="/css/book.css?v=20261116a" />
 </head>
 <body class="bk-page">
 
 <a class="skip-link" href="#main">Skip to content</a>
 
-<!-- The customer order page, reached only by the private link we send. The
-     form's lists, the agreement and the orders live in the CRM; this page
-     reaches them through this site's own /api/order-form and /api/order, so
-     the customer never leaves smoothoptics.com. See lib/order.js. Not in the
-     sitemap or the menu, and kept out of search engines. -->
+<!-- How ordering works. Orders are made only at a private link we send
+     once we have prepared the order with the customer (/order/<token>,
+     order-status.html), so this page has no form and no prices: prices
+     appear only on that private link. -->
 <header class="nav nav--scrolled">
   <div class="nav__inner">
     <a class="nav__brand" href="/" aria-label="Smooth Optics presents PENTAX Loupes UK, back to the home page">
@@ -41,21 +40,26 @@
     <span class="eyebrow">Your order</span>
     <h1 class="headline bk-title">Order your PENTAX loupes</h1>
     <p class="body-copy bk-lede">
-      Fill in your details and choose your loupes, then read the trial agreement and sign it. Once you submit, you'll
-      see your order and how to pay.
+      We prepare every order with you first: the magnification, the frame and the price. Then we email you a private
+      link to it.
     </p>
 
-    <div id="order" class="bk-flow" aria-busy="true" data-state="loading">
-      <p class="bk-card bk-muted">Loading the order form…</p>
+    <div class="bk-flow">
+      <section class="bk-card" aria-labelledby="ord-how">
+        <h2 class="bk-step" id="ord-how">How it works</h2>
+        <p class="bk-body">
+          On your private link you give your details, check your order summary, read our Terms and Conditions of Sale
+          (14-day trial) and sign by typing your name. The same link then shows your order and how to pay the deposit.
+        </p>
+        <p class="bk-body">
+          Already have a link? Open it from our email: it is the only way to your order, so please don't pass it on.
+        </p>
+        <p class="bk-body">
+          Not ordered yet? <a class="bk-link" href="/book">Book a discovery call</a>, or email
+          <a class="bk-link" href="mailto:hello@smoothoptics.com">hello@smoothoptics.com</a>.
+        </p>
+      </section>
     </div>
-
-    <noscript>
-      <p class="bk-card">
-        The order form needs JavaScript. Please switch it on, or email
-        <a class="text-link" href="mailto:hello@smoothoptics.com">hello@smoothoptics.com</a> and we'll help you with
-        your order.
-      </p>
-    </noscript>
   </div>
 </section>
 </main>
@@ -70,6 +74,5 @@
   </div>
 </footer>
 
-<script src="/js/order.js?v=20261210a" defer></script>
 </body>
 </html>

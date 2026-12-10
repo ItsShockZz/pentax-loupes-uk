@@ -1,10 +1,12 @@
-// Customer orders on smoothoptics.com/order and /order/<token>.
+// Customer orders at smoothoptics.com/order/<token>, the private link staff
+// send once they have prepared the order in the CRM.
 //
-// The pages are this site's own (order.html + js/order.js, order-status.html
-// + js/order-status.js). The form, the agreement and the orders live in the
-// CRM, which this site's server reaches through /api/order-form, /api/order,
-// /api/order-status and /api/order-paid (lib/order.js), signing each POST with
-// the shared CRM secret. Nothing here reaches a real CRM: fetch is a stand-in.
+// The page is this site's own (order-status.html + js/order-status.js); /order
+// (order.html) only explains how ordering works. The terms, the orders and
+// their pages live in the CRM, which this site's server reaches through
+// /api/order-status, /api/order-preview, /api/order and /api/order-paid
+// (lib/order.js), signing each POST with the shared CRM secret. Nothing here
+// reaches a real CRM: fetch is a stand-in.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -12,13 +14,15 @@ import { createHmac } from "node:crypto";
 import { Readable } from "node:stream";
 import vm from "node:vm";
 import {
-  ORDER_FIELDS,
+  DETAIL_FIELDS,
+  SIGN_FIELDS,
   USER_AGENT_MAX,
-  fetchOrderForm,
   fetchOrderStatus,
   forwardOrder,
   markOrderPaid,
-  pickOrder,
+  pickDetails,
+  pickSign,
+  previewOrder,
   signOrder,
 } from "../lib/order.js";
 
@@ -27,17 +31,19 @@ const read = (file) => fs.readFileSync(new URL(`../${file}`, import.meta.url), "
 const ENV = { CRM_WEBHOOK_URL: "https://crm.example/api/ingest/webhook", CRM_WEBHOOK_SECRET: "shared-secret" };
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde";
 
-// The order fields of the CRM's contract, in its order. Fixed: the CRM is
-// built against exactly these keys.
-const CONTRACT_FIELDS = [
-  "title", "full_name", "profession", "register", "register_name", "register_number", "practice_name", "email", "phone",
-  "billing_line1", "billing_line2", "billing_city", "billing_postcode", "billing_country",
-  "delivery_same_as_billing", "delivery_line1", "delivery_line2", "delivery_city", "delivery_postcode", "delivery_country",
-  "invoice_to", "company_name", "company_number",
-  "magnification", "frame_colour", "led_light", "protective_glasses", "notes",
-  "agreement_version", "agreement_sha256", "ticks", "signature_name",
-  "website", "fill_ms",
+// The buyer's details of the CRM's contract (src/lib/orders/form.ts
+// detailsSchema), in its order. Fixed: the CRM is built against exactly these.
+const CONTRACT_DETAILS = [
+  "full_name", "purchase_purpose", "invoice_addressed_to", "email", "phone",
+  "home_line1", "home_line2", "home_city", "home_postcode",
+  "delivery_same_as_home", "delivery_line1", "delivery_line2", "delivery_city", "delivery_postcode",
 ];
+
+const DETAILS = {
+  full_name: "Ada Lovelace", purchase_purpose: "work", invoice_addressed_to: "", email: "ada@example.com", phone: "07700 900123",
+  home_line1: "1 High Street", home_line2: "", home_city: "Leeds", home_postcode: "LS1 1AA", delivery_same_as_home: true,
+  delivery_line1: "", delivery_line2: "", delivery_city: "", delivery_postcode: "",
+};
 
 function fakeCrm(reply = { status: 200, body: { ok: true } }) {
   const calls = [];
@@ -86,7 +92,7 @@ test("/order and /order/<token> are this site's own pages, rewritten in vercel.j
   assert.match(dev, /\/order-status\.html/);
 });
 
-test("the order pages are kept out of search engines and never cached", () => {
+test("the order pages and the terms PDF are kept out of search engines, and the pages never cached", () => {
   const config = JSON.parse(read("vercel.json"));
   const headersFor = (source) => {
     const rule = config.headers.find((h) => h.source === source);
@@ -97,61 +103,146 @@ test("the order pages are kept out of search engines and never cached", () => {
     assert.match(headersFor(source)["X-Robots-Tag"], /noindex/);
     assert.equal(headersFor(source)["Cache-Control"], "no-store");
   }
-  for (const source of ["/order.html", "/order-status.html"]) assert.match(headersFor(source)["X-Robots-Tag"], /noindex/);
+  for (const source of ["/order.html", "/order-status.html", "/legal/(.*)"]) assert.match(headersFor(source)["X-Robots-Tag"], /noindex/);
 
   for (const page of ["order.html", "order-status.html"]) {
     assert.match(read(page), /<meta name="robots" content="noindex, nofollow" \/>/);
   }
+  assert.match(read("order-status.html"), /<meta name="referrer" content="no-referrer" \/>/);
   assert.match(read("robots.txt"), /^Disallow: \/order$/m);
-  assert.doesNotMatch(read("sitemap.xml"), /\/order/);
+  assert.doesNotMatch(read("sitemap.xml"), /\/order|\/legal/);
   // Not in the menu or anywhere on the public pages: the link is sent privately.
-  assert.doesNotMatch(read("index.html"), /href="\/order/);
+  assert.doesNotMatch(read("index.html"), /href="\/order|href="\/legal/);
 });
 
-test("the page scripts are valid JavaScript (a syntax error would leave the page blank)", () => {
-  for (const file of ["js/order.js", "js/order-status.js"]) {
-    assert.doesNotThrow(() => new vm.Script(read(file), { filename: file }), `${file} parses`);
-  }
+test("the public /order page has no form, no prices and no script: orders come by private link", () => {
+  const html = read("order.html");
+  assert.doesNotMatch(html, /<script|<form|<input/);
+  assert.doesNotMatch(html, /[£€]\s?\d|\d\s?(GBP|pounds)/i);
+  assert.match(html, /email you a private\s+link/);
+  assert.match(html, /Terms and Conditions of Sale\s+\(14-day trial\)/);
+  assert.doesNotMatch(html, /agreement|contract/i);
+  assert.equal(fs.existsSync(new URL("../js/order.js", import.meta.url)), false);
+  assert.equal(fs.existsSync(new URL("../api/order-form.js", import.meta.url)), false);
 });
 
-test("the pages load their scripts, which fetch nothing from another site and never write HTML", () => {
-  assert.match(read("order.html"), /<script src="\/js\/order\.js[^"]*" defer><\/script>/);
-  assert.match(read("order.html"), /id="order"/);
+test("the page script is valid JavaScript (a syntax error would leave the page blank)", () => {
+  assert.doesNotThrow(() => new vm.Script(read("js/order-status.js"), { filename: "js/order-status.js" }));
+});
+
+test("the page loads its script, which fetches nothing from another site and never writes HTML", () => {
   assert.match(read("order-status.html"), /<script src="\/js\/order-status\.js[^"]*" defer><\/script>/);
   assert.match(read("order-status.html"), /id="order-status"/);
-  for (const file of ["js/order.js", "js/order-status.js"]) {
-    const js = read(file);
-    assert.doesNotMatch(js, /https?:\/\//, `${file} has no absolute URLs`);
-    assert.doesNotMatch(js, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/, `${file} never writes HTML`);
-  }
+  const js = read("js/order-status.js");
+  assert.doesNotMatch(js, /https?:\/\//);
+  assert.doesNotMatch(js, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+  // cookies.html promises the site writes no browser storage.
+  assert.doesNotMatch(js, /sessionStorage|localStorage|document\.cookie/);
 });
 
-test("no amount appears on the order pages: the invoice carries it", () => {
-  for (const file of ["order.html", "js/order.js", "order-status.html", "js/order-status.js"]) {
-    assert.doesNotMatch(read(file), /£|€|\bprices?\b|\bcost\b/i, file);
-  }
+test("no amount is written into a page: every one is the CRM's, for this order", () => {
+  for (const file of ["order.html", "order-status.html", "js/order-status.js"]) assert.doesNotMatch(read(file), /[£€]\s?\d/, file);
 });
 
-test("the order page sends every field of the CRM's contract", () => {
-  const js = read("js/order.js");
-  for (const key of CONTRACT_FIELDS) assert.match(js, new RegExp(`\\b${key}: `), `js/order.js sends ${key}`);
-  assert.match(js, /location\.assign\("\/order\/"/);
-  assert.match(js, /"agreement_changed"/);
-});
-
-test("the agreement sits in a box that scrolls on its own and can be reached by keyboard", () => {
-  const js = read("js/order.js");
-  assert.match(js, /className: "od-agreement", tabindex: "0", role: "region", "aria-label": /);
-  const css = read("css/main.css");
-  assert.match(css, /\.od-agreement \{[^}]*max-height: 18rem;[^}]*white-space: pre-wrap;/);
-});
-
-test("the status page checks the token's shape and sends it in the body, never the address", () => {
+test("the page checks the token's shape and sends it in the body, never the address", () => {
   const js = read("js/order-status.js");
   assert.match(js, /\/\^\[A-Za-z0-9_-\]\{43\}\$\//);
   assert.match(js, /This link isn't valid/);
-  assert.match(js, /JSON\.stringify\(\{ token: token \}\)/);
+  assert.match(js, /post\("\/api\/order-status", \{ token: token \}\)/);
+  assert.match(js, /post\("\/api\/order-preview", \{ token: token, details: given \}\)/);
+  assert.match(js, /post\("\/api\/order", \{\s+token: token,\s+sign: \{/);
+  assert.match(js, /post\("\/api\/order-paid", \{ token: token \}\)/);
   assert.doesNotMatch(js, /\?token=|[?&]email=/);
+});
+
+test("the details asked for are the order summary's, with the CEO's labels, and nothing pre-chosen", () => {
+  const js = read("js/order-status.js");
+  for (const key of CONTRACT_DETAILS) assert.match(js, new RegExp(`\\b${key}: `), `js/order-status.js sends ${key}`);
+  for (const text of [
+    '"Invoice addressed to (practice or company, for your records)"',
+    "You remain the buyer and personally owe the price.",
+    '"Buying for"',
+    '"My work as a dental professional"',
+    '"Personal use"',
+    "For courier updates only.",
+    "Required for legal notices and court papers (clause 12.3).",
+    "Someone aged 18 or over must sign. Reception staff count.",
+    '"Delivery address (UK)"',
+  ]) assert.ok(js.includes(text), text);
+  // No buyer type, company, register, billing address or light (changes 5, 7, 8, 10).
+  assert.doesNotMatch(js, /register|billing|company_number|light_interest|led_light|guarantee|title: valueOf/);
+  // The radio buttons start unchosen: none is checked when drawn.
+  assert.doesNotMatch(js, /type: "radio"[^}]*checked: true/);
+});
+
+test("the text to sign is shown in the terms' order, with the PDF, the Edit link and the privacy link", () => {
+  const js = read("js/order-status.js");
+  const at = (s) => { const i = js.indexOf(s); assert.ok(i >= 0, s); return i; };
+  const order = [
+    "markup(doc.summary, 2)",
+    "markup(doc.terms, 3)",
+    "markup(doc.annex, 2)",
+    "markup(doc.key_terms, 2)",
+    "doc.ticks_heading",
+    "doc.signature_heading",
+    "doc.field_label",
+    "doc.above_button",
+    "signButton,",
+  ].map(at);
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  assert.match(js, /"Edit your details"/);
+  assert.match(js, /"Download PDF"/);
+  assert.match(js, /"SO-TCS-1\.0": "\/legal\/terms-of-sale-SO-TCS-1\.0\.pdf"/);
+  assert.ok(fs.statSync(new URL("../legal/terms-of-sale-SO-TCS-1.0.pdf", import.meta.url)).size > 10_000);
+  assert.match(read("legal/terms-of-sale-SO-TCS-1.0.pdf").slice(0, 5), /^%PDF-/);
+  assert.match(js, /PRIVACY_URL = "\/privacy\.html"/);
+  // The terms scroll in their own box, reachable by keyboard; the annex and the key terms sit outside it.
+  assert.match(js, /className: "od-agreement od-doc", tabindex: "0", role: "region"/);
+  assert.match(read("css/main.css"), /\.od-agreement\.od-doc \{ white-space: normal; max-height: 24rem; \}/);
+});
+
+test("the button is inactive until every box is ticked and a name typed, and says what is missing in the terms' words", () => {
+  const js = read("js/order-status.js");
+  assert.match(js, /tickInputs\.every\(function \(input\) \{ return input\.checked; \}\) && String\(nameInput\.value \|\| ""\)\.trim\(\) !== ""/);
+  assert.match(js, /signButton\.setAttribute\("aria-disabled", ready && !state\.busy \? "false" : "true"\)/);
+  assert.match(js, /errors\.missingTick/);
+  assert.match(js, /errors\.nameMismatch/);
+  assert.match(js, /sameName\(typed, state\.details\.full_name\)/);
+  // The ticks are drawn unticked, every time.
+  assert.doesNotMatch(js, /name: "ticks"[^}]*checked/);
+});
+
+test("signing sends back the text's version and SHA-256, and shows the new text if it changed", () => {
+  const js = read("js/order-status.js");
+  assert.match(js, /version: doc\.version,\s+sha256: doc\.sha256,/);
+  assert.match(js, /data\.code === "text_changed" && data\.document/);
+  assert.match(js, /showSign\(data\.document, typed\)/);
+  assert.match(js, /data\.code === "already_signed"/);
+});
+
+test("the order page shows states 1, 2, 3 and 13 in the CEO's words, with Copy buttons and I've paid", () => {
+  const js = read("js/order-status.js");
+  for (const text of [
+    "Thank you. Your order is in.",
+    "If you didn't sign them, or anything is wrong, reply to that email and don't pay.",
+    "Next: we email you the deposit invoice. Please pay the deposit within 7 days of the invoice date.",
+    '"Deposit invoice sent: "',
+    "Type the account name exactly as shown. Our bank details will not change during your order.",
+    "It isn't proof of payment: your payment counts when it reaches our account.",
+    "You can cancel free of charge at any time before we send your loupes. Just email ",
+    "We'll check our account and email you when the money has reached us. If we can't find it, we'll email you.",
+    " reached us on ",
+    "This is an estimate, and we'll tell you if it changes.",
+    "This order has been cancelled.",
+    "If this is a surprise, email ",
+    '"I\'ve paid"',
+  ]) assert.ok(js.includes(text), text);
+  for (const what of ['"Account name"', '"Sort code"', '"Account number"', '"Payment reference"']) assert.ok(js.includes(what), what);
+  assert.match(js, /String\(v\.footer \|\| ""\)/);
+  assert.match(js, /SUPPORT_EMAIL = "support@smoothoptics\.com"/);
+  // No phone number and no "call us" anywhere on the page (D14).
+  assert.doesNotMatch(js + read("order-status.html"), /call us|\+44|\b0\d{3,4}\s?\d{3}\s?\d{3,4}\b/i);
+  assert.doesNotMatch(js, /interest/i);
 });
 
 test("every page loads the same version of main.css", () => {
@@ -167,42 +258,41 @@ test("every page loads the same version of main.css", () => {
 
 /* ---- the proxies --------------------------------------------------------- */
 
-test("the fields forwarded are exactly the CRM's order fields", () => {
-  assert.deepEqual(ORDER_FIELDS, CONTRACT_FIELDS);
+test("the details forwarded are exactly the CRM's", () => {
+  assert.deepEqual(DETAIL_FIELDS, CONTRACT_DETAILS);
+  assert.deepEqual(SIGN_FIELDS, ["version", "sha256", "ticks", "signature_name"]);
 });
 
-test("only the order form's own fields are forwarded; false, zero and empty answers survive", () => {
+test("only the order's own fields are forwarded; false and empty answers survive", () => {
   assert.deepEqual(
-    pickOrder({
-      full_name: "Ada Lovelace", delivery_same_as_billing: false, protective_glasses: false, fill_ms: 0, notes: "",
-      ticks: ["trial"], admin: true, status: "dispatched", client_ip: "6.6.6.6",
-    }),
-    { full_name: "Ada Lovelace", delivery_same_as_billing: false, protective_glasses: false, fill_ms: 0, notes: "", ticks: ["trial"] },
+    pickDetails({ ...DETAILS, delivery_same_as_home: false, admin: true, price: 1, status: "dispatched", client_ip: "6.6.6.6" }),
+    { ...DETAILS, delivery_same_as_home: false },
   );
-  assert.deepEqual(pickOrder(null), {});
-  assert.deepEqual(pickOrder(Object.create({ full_name: "inherited" })), {});
+  assert.deepEqual(pickDetails(null), {});
+  assert.deepEqual(pickDetails(Object.create({ full_name: "inherited" })), {});
+  assert.deepEqual(
+    pickSign({ version: "SO-TCS-1.0", sha256: "a".repeat(64), ticks: ["agree_terms"], signature_name: "Ada", price: 1, details: { full_name: "Ada", price: 1 } }),
+    { version: "SO-TCS-1.0", sha256: "a".repeat(64), ticks: ["agree_terms"], signature_name: "Ada", details: { full_name: "Ada" } },
+  );
+  assert.deepEqual(pickSign(null), { details: {} });
 });
 
-test("an order is forwarded signed over timestamp and body, with the visitor's IP and browser", async () => {
-  const crm = fakeCrm({ status: 200, body: { ok: true, reference: "SO-0001", token: TOKEN } });
+test("a signature is forwarded signed over timestamp and body, with the visitor's IP and browser", async () => {
+  const crm = fakeCrm({ status: 200, body: { ok: true, reference: "SO4KQ7ZM" } });
+  const sign = { details: DETAILS, version: "SO-TCS-1.0", sha256: "b".repeat(64), ticks: ["agree_terms"], signature_name: "Ada Lovelace" };
   const answer = await forwardOrder(
-    { full_name: "Ada Lovelace", ticks: ["trial", "returns"], fill_ms: 61000, sneaky: "x" },
+    { token: TOKEN, sign: { ...sign, sneaky: "x" }, price: 1 },
     { clientIp: "203.0.113.7", userAgent: "Mozilla/5.0 (iPhone)" },
     { fetchImpl: crm.fetchImpl, env: ENV, now: () => 1_800_000_000_000 },
   );
-  assert.equal(answer.status, 200);
-  assert.deepEqual(answer.body, { ok: true, reference: "SO-0001", token: TOKEN });
+  assert.deepEqual(answer, { status: 200, body: { ok: true, reference: "SO4KQ7ZM" } });
 
   const [call] = crm.calls;
   assert.equal(call.url, "https://crm.example/api/order");
   assert.equal(call.init.method, "POST");
   assert.equal(call.init.headers["X-Pentax-Timestamp"], "1800000000000");
   const sent = assertSigned(call);
-  assert.deepEqual(sent, {
-    order: { full_name: "Ada Lovelace", ticks: ["trial", "returns"], fill_ms: 61000 },
-    client_ip: "203.0.113.7",
-    user_agent: "Mozilla/5.0 (iPhone)",
-  });
+  assert.deepEqual(sent, { token: TOKEN, sign, client_ip: "203.0.113.7", user_agent: "Mozilla/5.0 (iPhone)" });
   // The exact string sent is the one that was signed.
   assert.equal(String(call.init.body), JSON.stringify(sent));
   assert.equal(call.init.headers["X-Pentax-Signature"], signOrder(String(call.init.body), "shared-secret", "1800000000000"));
@@ -210,71 +300,71 @@ test("an order is forwarded signed over timestamp and body, with the visitor's I
 
 test("a long user agent is cut to 400 characters, and a missing one is sent empty", async () => {
   const crm = fakeCrm();
-  await forwardOrder({}, { clientIp: "1.2.3.4", userAgent: "x".repeat(1000) }, { fetchImpl: crm.fetchImpl, env: ENV });
-  await forwardOrder({}, { clientIp: "1.2.3.4" }, { fetchImpl: crm.fetchImpl, env: ENV });
+  await forwardOrder({ token: TOKEN }, { clientIp: "1.2.3.4", userAgent: "x".repeat(1000) }, { fetchImpl: crm.fetchImpl, env: ENV });
+  await forwardOrder({ token: TOKEN }, { clientIp: "1.2.3.4" }, { fetchImpl: crm.fetchImpl, env: ENV });
   assert.equal(USER_AGENT_MAX, 400);
   assert.equal(JSON.parse(crm.calls[0].init.body).user_agent, "x".repeat(400));
   assert.equal(JSON.parse(crm.calls[1].init.body).user_agent, "");
 });
 
-test("the CRM's own answers are passed back as they are: field errors and a changed agreement", async () => {
-  const invalid = fakeCrm({ status: 400, body: { error: "Please check the form.", fields: { email: "Enter a valid email" } } });
-  const a = await forwardOrder({}, { clientIp: "1.2.3.4" }, { fetchImpl: invalid.fetchImpl, env: ENV });
-  assert.equal(a.status, 400);
-  assert.equal(a.body.fields.email, "Enter a valid email");
-
-  const changed = {
-    error: "The agreement has changed.",
-    code: "agreement_changed",
-    agreement: { version: "2", title: "Trial agreement", text: "New text", sha256: "abc" },
-    ticks: [{ key: "trial", label: "I agree" }],
-  };
-  const b = await forwardOrder({}, { clientIp: "1.2.3.4" }, { fetchImpl: fakeCrm({ status: 409, body: changed }).fetchImpl, env: ENV });
-  assert.equal(b.status, 409);
-  assert.deepEqual(b.body, changed);
+test("the preview forwards the token and the details only, signed, to the CRM's preview", async () => {
+  const doc = { version: "SO-TCS-1.0", sha256: "c".repeat(64), summary: "## Your order summary" };
+  const crm = fakeCrm({ status: 200, body: { ok: true, document: doc } });
+  const answer = await previewOrder({ token: TOKEN, details: { ...DETAILS, price: 1 }, sign: {} }, "203.0.113.9", { fetchImpl: crm.fetchImpl, env: ENV });
+  assert.deepEqual(answer, { status: 200, body: { ok: true, document: doc } });
+  assert.equal(crm.calls[0].url, "https://crm.example/api/order/preview");
+  assert.deepEqual(assertSigned(crm.calls[0]), { token: TOKEN, details: DETAILS, client_ip: "203.0.113.9" });
 });
 
-test("the form comes from the CRM's form endpoint, relayed as it is", async () => {
-  const form = { titles: ["Dr"], agreement: { version: "1", title: "T", text: "x", sha256: "s" }, ticks: [] };
-  const crm = fakeCrm({ status: 200, body: form });
-  const answer = await fetchOrderForm({ fetchImpl: crm.fetchImpl, env: ENV });
-  assert.equal(crm.calls[0].url, "https://crm.example/api/order/form");
-  assert.equal(crm.calls[0].init.method, undefined);
-  assert.deepEqual(answer, { status: 200, body: form });
+test("the CRM's own answers are passed back as they are: field errors, changed text, already signed", async () => {
+  const invalid = fakeCrm({ status: 400, body: { error: "Please check the highlighted fields.", fields: { email: "Enter a valid email address" } } });
+  const a = await previewOrder({ token: TOKEN, details: {} }, "1.2.3.4", { fetchImpl: invalid.fetchImpl, env: ENV });
+  assert.equal(a.status, 400);
+  assert.equal(a.body.fields.email, "Enter a valid email address");
+
+  for (const body of [
+    { error: "Changed", code: "text_changed", document: { version: "SO-TCS-1.0", sha256: "d".repeat(64) } },
+    { error: "This order has already been signed.", code: "already_signed" },
+  ]) {
+    const answer = await forwardOrder({ token: TOKEN, sign: {} }, {}, { fetchImpl: fakeCrm({ status: 409, body }).fetchImpl, env: ENV });
+    assert.deepEqual(answer, { status: 409, body });
+  }
 });
 
 test("status and paid forward { token, client_ip } to their own CRM endpoints, signed", async () => {
-  const order = { reference: "SO-0001", status: "submitted", status_label: "Submitted" };
+  const view = { stage: "status", state: 1, reference: "SO4KQ7ZM" };
   for (const [fn, path] of [[fetchOrderStatus, "/api/order/status"], [markOrderPaid, "/api/order/paid"]]) {
-    const crm = fakeCrm({ status: 200, body: order });
+    const crm = fakeCrm({ status: 200, body: view });
     const answer = await fn({ token: TOKEN, extra: "dropped" }, "203.0.113.9", { fetchImpl: crm.fetchImpl, env: ENV });
-    assert.deepEqual(answer, { status: 200, body: order });
+    assert.deepEqual(answer, { status: 200, body: view });
     assert.equal(crm.calls[0].url, `https://crm.example${path}`);
     assert.deepEqual(assertSigned(crm.calls[0]), { token: TOKEN, client_ip: "203.0.113.9" });
   }
 });
 
 test("an unknown order's 404 from the CRM is passed back", async () => {
-  const crm = fakeCrm({ status: 404, body: { error: "We couldn't find that order." } });
+  const crm = fakeCrm({ status: 404, body: { error: "We couldn't find this order." } });
   const answer = await fetchOrderStatus({ token: TOKEN }, "1.2.3.4", { fetchImpl: crm.fetchImpl, env: ENV });
   assert.equal(answer.status, 404);
 });
 
 test("a token that isn't the shape of an order link never reaches the CRM", async () => {
-  for (const data of [{}, { token: "short" }, { token: `${TOKEN}x` }, { token: "a".repeat(42) + "/" }, { token: [TOKEN] }]) {
-    const crm = fakeCrm();
-    const answer = await markOrderPaid(data, "1.2.3.4", { fetchImpl: crm.fetchImpl, env: ENV });
-    assert.equal(answer.status, 404);
-    assert.equal(crm.calls.length, 0);
+  for (const fn of [markOrderPaid, fetchOrderStatus, previewOrder, (d, ip, o) => forwardOrder(d, { clientIp: ip }, o)]) {
+    for (const data of [{}, { token: "short" }, { token: `${TOKEN}x` }, { token: "a".repeat(42) + "/" }, { token: [TOKEN] }]) {
+      const crm = fakeCrm();
+      const answer = await fn(data, "1.2.3.4", { fetchImpl: crm.fetchImpl, env: ENV });
+      assert.equal(answer.status, 404);
+      assert.equal(crm.calls.length, 0);
+    }
   }
 });
 
 test("without the CRM settings, every order endpoint answers 503 and offers the email address", async () => {
   const fetchImpl = fakeCrm().fetchImpl;
   const answers = [
-    await fetchOrderForm({ fetchImpl, env: {} }),
-    await forwardOrder({}, { clientIp: "1.2.3.4" }, { fetchImpl, env: {} }),
-    await forwardOrder({}, { clientIp: "1.2.3.4" }, { fetchImpl, env: { CRM_WEBHOOK_URL: "https://crm.example" } }),
+    await forwardOrder({ token: TOKEN }, { clientIp: "1.2.3.4" }, { fetchImpl, env: {} }),
+    await forwardOrder({ token: TOKEN }, { clientIp: "1.2.3.4" }, { fetchImpl, env: { CRM_WEBHOOK_URL: "https://crm.example" } }),
+    await previewOrder({ token: TOKEN }, "1.2.3.4", { fetchImpl, env: {} }),
     await fetchOrderStatus({ token: TOKEN }, "1.2.3.4", { fetchImpl, env: {} }),
     await markOrderPaid({ token: TOKEN }, "1.2.3.4", { fetchImpl, env: {} }),
   ];
@@ -286,15 +376,15 @@ test("without the CRM settings, every order endpoint answers 503 and offers the 
 
 test("a CRM that cannot be reached is a clear error, not a crash", async () => {
   const failing = async () => { throw new Error("connect ECONNREFUSED"); };
-  assert.equal((await fetchOrderForm({ fetchImpl: failing, env: ENV })).status, 502);
-  assert.equal((await forwardOrder({}, {}, { fetchImpl: failing, env: ENV })).status, 502);
+  assert.equal((await forwardOrder({ token: TOKEN }, {}, { fetchImpl: failing, env: ENV })).status, 502);
+  assert.equal((await previewOrder({ token: TOKEN }, "1.2.3.4", { fetchImpl: failing, env: ENV })).status, 502);
   assert.equal((await fetchOrderStatus({ token: TOKEN }, "1.2.3.4", { fetchImpl: failing, env: ENV })).status, 502);
   const garbled = async () => new Response("<html>oops</html>", { status: 500 });
   assert.equal((await markOrderPaid({ token: TOKEN }, "1.2.3.4", { fetchImpl: garbled, env: ENV })).status, 502);
 });
 
 test("the order endpoints refuse a post from another site before forwarding anything", async () => {
-  for (const name of ["order", "order-status", "order-paid"]) {
+  for (const name of ["order", "order-preview", "order-status", "order-paid"]) {
     const route = (await import(`../api/${name}.js`)).default;
     const answer = await callRoute(route, { body: { token: TOKEN }, headers: { origin: "https://evil.example" } });
     assert.equal(answer.status, 403, `/api/${name}`);
@@ -303,14 +393,14 @@ test("the order endpoints refuse a post from another site before forwarding anyt
 
 test("/api/order puts the visitor's IP and user agent in the signed envelope", async () => {
   const saved = { fetch: globalThis.fetch, url: process.env.CRM_BOOKING_URL, secret: process.env.CRM_WEBHOOK_SECRET };
-  const crm = fakeCrm({ status: 200, body: { ok: true, reference: "SO-0002", token: TOKEN } });
+  const crm = fakeCrm({ status: 200, body: { ok: true, reference: "SO4KQ7ZM" } });
   process.env.CRM_BOOKING_URL = "https://crm.example";
   process.env.CRM_WEBHOOK_SECRET = "route-secret";
   globalThis.fetch = crm.fetchImpl;
   try {
     const route = (await import("../api/order.js")).default;
     const answer = await callRoute(route, {
-      body: { full_name: "Ada Lovelace", admin: true },
+      body: { token: TOKEN, sign: { signature_name: "Ada Lovelace", admin: true }, admin: true },
       headers: {
         origin: "https://smoothoptics.com",
         "x-forwarded-for": "198.51.100.4, 10.0.0.1",
@@ -318,9 +408,11 @@ test("/api/order puts the visitor's IP and user agent in the signed envelope", a
       },
     });
     assert.equal(answer.status, 200);
-    assert.equal(answer.body.token, TOKEN);
+    assert.equal(answer.body.reference, "SO4KQ7ZM");
     const sent = assertSigned(crm.calls[0], "route-secret");
-    assert.deepEqual(sent.order, { full_name: "Ada Lovelace" });
+    assert.deepEqual(sent.sign, { signature_name: "Ada Lovelace", details: {} });
+    assert.equal(sent.token, TOKEN);
+    assert.equal(sent.admin, undefined);
     assert.equal(sent.client_ip, "198.51.100.4");
     assert.equal(sent.user_agent.length, 400);
     assert.ok(sent.user_agent.startsWith("Mozilla/5.0 "));
@@ -333,16 +425,22 @@ test("/api/order puts the visitor's IP and user agent in the signed envelope", a
   }
 });
 
-test("the privacy notice covers orders, the registration check and the signature record", () => {
+test("the privacy notice covers orders, the signing record, who it is shared with and the 7 years it is kept", () => {
   const privacy = read("privacy.html");
   assert.match(privacy, /<h2>Ordering your loupes<\/h2>/);
-  assert.match(privacy, /registration number/);
-  assert.match(privacy, /registered clinician/);
+  assert.match(privacy, /home address/);
   assert.match(privacy, /delivery address/);
-  assert.match(privacy, /company number/);
+  assert.match(privacy, /address the invoice to/);
+  assert.match(privacy, /your work as a dental professional or for personal use/);
+  assert.match(privacy, /signing record/);
   assert.match(privacy, /IP address and your browser's user agent/);
-  assert.match(privacy, /exact version of the agreement/);
-  assert.match(privacy, /fingerprint of its text/);
+  assert.match(privacy, /order summary you signed, with the price, the deposit and the balance/);
+  assert.match(privacy, /exact version of the terms/);
+  assert.match(privacy, /SHA-256/);
+  assert.match(privacy, /debt collection agency, our solicitor and the court/);
+  assert.match(privacy, /7 years after the end of the financial year in which your order, or any dispute about it, ends/);
   assert.match(privacy, /lawful basis for all of this is the contract/);
+  const ordering = privacy.slice(privacy.indexOf("<h2>Ordering your loupes</h2>"), privacy.indexOf("<h2>Cookies and tracking</h2>"));
+  assert.doesNotMatch(ordering, /registration number|LED light|billing address/);
   assert.match(privacy, /Last updated: 10 December 2026/);
 });

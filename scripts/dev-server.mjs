@@ -114,7 +114,7 @@ server.listen(PORT, HOST, () => {
       `  Example invite    ${base}/invite/example`,
       `  Passport manager  ${base}/manage   (key: ${process.env.PASSPORT_ADMIN_KEY})`,
       `  Booking page      ${base}/book   (times and bookings from ${process.env.CRM_BOOKING_URL || process.env.CRM_WEBHOOK_URL || "the CRM, once CRM_WEBHOOK_URL is set"})`,
-      `  Order page        ${base}/order   (form and orders from the same CRM; status at /order/<token>)`,
+      `  Order page        ${base}/order/<token>   (an order link prepared in the same CRM; /order explains)`,
       `  Data store        ${redis ? "Redis (REST)" : path.join(ROOT, ".data", "passport-store.json")}`,
       "",
     ].join("\n"),

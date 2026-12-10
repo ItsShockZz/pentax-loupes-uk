@@ -13,16 +13,19 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 <link rel="preload" href="/fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin />
-<link rel="stylesheet" href="/css/main.css?v=20261210a" />
+<link rel="stylesheet" href="/css/main.css?v=20261210d" />
 <link rel="stylesheet" href="/css/book.css?v=20261116a" />
 </head>
 <body class="bk-page">
 
 <a class="skip-link" href="#main">Skip to content</a>
 
-<!-- A customer's order, after they submit /order: its status, what happens
-     next and how to pay. Loaded from the CRM through this site's own
-     /api/order-status and /api/order-paid (lib/order.js). -->
+<!-- A customer's order at its private link, which staff send once they have
+     prepared it: here they give their details, read and sign our Terms and
+     Conditions of Sale (14-day trial), and come back to see where the order
+     has got to and how to pay. Loaded from the CRM through this site's own
+     /api/order-status, /api/order-preview, /api/order and /api/order-paid
+     (lib/order.js, js/order-status.js). -->
 <header class="nav nav--scrolled">
   <div class="nav__inner">
     <a class="nav__brand" href="/" aria-label="Smooth Optics presents PENTAX Loupes UK, back to the home page">
@@ -41,6 +44,7 @@
   <div class="container bk-container">
     <span class="eyebrow">Your order</span>
     <h1 class="headline bk-title" id="os-title" tabindex="-1">Your order</h1>
+    <p class="body-copy bk-lede" id="os-lede" hidden></p>
 
     <div id="order-status" class="bk-flow" aria-busy="true" data-state="loading">
       <p class="bk-card bk-muted">Loading your order…</p>
@@ -66,6 +70,6 @@
   </div>
 </footer>
 
-<script src="/js/order-status.js?v=20261210a" defer></script>
+<script src="/js/order-status.js?v=20261210d" defer></script>
 </body>
 </html>

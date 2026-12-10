@@ -1,15 +1,15 @@
 /**
- * /api/order — a customer's order and signed trial agreement from
- * smoothoptics.com/order.
- *   POST { title, full_name, ..., agreement_version, agreement_sha256, ticks,
- *          signature_name, website, fill_ms }   (lib/order.js ORDER_FIELDS)
+ * /api/order — the buyer signs their order at smoothoptics.com/order/<token>.
+ *   POST { token, sign: { details, version, sha256, ticks, signature_name } }
+ *                                     (lib/order.js DETAIL_FIELDS, SIGN_FIELDS)
  *
  * Checked to come from this site, then forwarded, signed, to the CRM with the
  * visitor's IP address and browser user agent, which it keeps with the
- * signature as evidence of the agreement. The CRM validates every field,
- * checks the signature matches the name and that the agreement is the current
- * version, and applies the spam checks and the rate limit. Its answer is
- * passed back as it is, so the page shows the CRM's own messages.
+ * signature as its evidence. The CRM checks the details, that the text is the
+ * one it gave for them (409 text_changed with the text as it now is), the
+ * four ticks and that the typed name is the buyer's, and applies the rate
+ * limit. Its answer is passed back as it is, so the page shows the CRM's own
+ * messages, which are the terms' own words.
  */
 import { assertMethod, assertSameOrigin, clientIp, handler, readJsonBody, sendJson } from "../lib/passport/http.js";
 import { forwardOrder } from "../lib/order.js";

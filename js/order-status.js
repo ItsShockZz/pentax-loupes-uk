@@ -1,15 +1,32 @@
 /**
- * A customer's order (/order/<token>), the page they land on after /order and
- * come back to from the link we send.
+ * A customer's order at its private link, /order/<token>: where they sign it,
+ * and the page they come back to afterwards.
  *
- * Reads the token from the address, posts it to /api/order-status (this
- * site's own endpoint, which asks the CRM: lib/order.js) and shows the order,
- * what happens next and how to pay. "I've paid" posts it to /api/order-paid
- * and shows the order as it then stands. The token travels in the body of
- * each request, and nothing personal is ever put in the address.
+ * Staff prepare the order in the CRM (the loupes, the price, the 50% deposit
+ * and the balance, the estimated delivery) and send this link. The page posts
+ * the token to /api/order-status (this site's own endpoint, which asks the
+ * CRM: lib/order.js), and the answer says which of two things to show:
  *
- * Every piece of text from the server goes in through textContent, never as
- * HTML.
+ * - stage "sign": the order to sign. The buyer gives their details; the CRM
+ *   fills in the Terms and Conditions of Sale (14-day trial) with them
+ *   (/api/order-preview) and the page shows that exact text, in its order:
+ *   the order summary (with an Edit link back to the details), the terms in
+ *   a box that scrolls with their version, date and a PDF, the consumer annex
+ *   and model form in full, the key terms, the four ticks, the signature
+ *   statement, the name field, the line above the button and the button. The
+ *   button stays inactive until every box is ticked and a name is typed.
+ *   Signing (/api/order) sends that text's SHA-256 back, so the CRM records
+ *   only what was on screen; if the text changed meanwhile the page shows the
+ *   new text to read and tick again. Nothing the buyer typed is lost on an
+ *   error.
+ * - stage "status": the signed order, in the words of the state it is in,
+ *   with the account to pay as signed, Copy buttons and "I've paid"
+ *   (/api/order-paid). Never the person: no name, address, email or phone.
+ *
+ * The token travels in the body of each request, and nothing personal is ever
+ * put in the address. Every piece of text from the server goes in through
+ * textContent, never as HTML; the terms' light markup ("#" headings, "- "
+ * items, **bold**) is drawn as elements.
  */
 (function () {
   "use strict";
@@ -19,15 +36,30 @@
   document.documentElement.classList.remove("no-js");
 
   var TOKEN = /^[A-Za-z0-9_-]{43}$/;
-  /* Past these, the loupes have gone out (or won't), so "we'll send them" is no longer true. */
-  var SENT_OR_CLOSED = ["dispatched", "kept", "returned", "cancelled"];
+  /** The terms on their own, by version, for "Download PDF" beside the box (made from the CRM's text). */
+  var TERMS_PDFS = { "SO-TCS-1.0": "/legal/terms-of-sale-SO-TCS-1.0.pdf" };
+  var PRIVACY_URL = "/privacy.html";
+  var SUPPORT_EMAIL = "support@smoothoptics.com";
+  var CHECK_FIELDS = "Please check the highlighted fields.";
+  var TEXT_CHANGED =
+    "Our terms or your order summary changed while you had this page open. Please read them again below and tick each box before you sign.";
 
   var match = /^\/order\/([^/]+)\/?$/.exec(window.location.pathname);
   var token = match && TOKEN.test(match[1]) ? match[1] : "";
   var heading = document.getElementById("os-title");
-  var state = { order: null, paying: false, paidError: "" };
+  var lede = document.getElementById("os-lede");
 
-  var longDate = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric", month: "long", year: "numeric" });
+  var state = {
+    view: null, // what /api/order-status answered
+    doc: null, // the filled-in text to sign, while it is shown
+    details: null, // the details that text was filled in with
+    busy: false,
+    paidError: "",
+    notice: "",
+  };
+
+  var GBP = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
+  function gbp(value) { return GBP.format(Number(value)); }
 
   function el(tag, attrs, children) {
     var node = document.createElement(tag);
@@ -47,187 +79,839 @@
     return node;
   }
 
-  function contactLink() {
-    var email = (state.order && state.order.contact_email) || "hello@smoothoptics.com";
+  function mailLink(email) {
     return el("a", { className: "bk-link", href: "mailto:" + email, text: email });
   }
 
-  function post(url) {
+  function contactLink() {
+    return mailLink((state.view && state.view.contact_email) || "hello@smoothoptics.com");
+  }
+
+  function smoothScroll(node, block) {
+    var smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    node.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: block || "start" });
+  }
+
+  function focusHeading(node) {
+    if (!node) return;
+    node.focus({ preventScroll: true });
+    smoothScroll(node, "start");
+  }
+
+  function post(url, body) {
     return fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ token: token }),
+      body: JSON.stringify(body),
     }).then(function (res) {
-      return res.json().catch(function () { return {}; }).then(function (data) { return { res: res, data: data }; });
+      return res.json().catch(function () { return {}; }).then(function (data) { return { res: res, data: data || {} }; });
     });
   }
 
-  function isOrder(data) {
-    return !!data && typeof data.reference === "string" && typeof data.status === "string";
+  /** The signature must be the buyer's name: case and spacing don't count (the CRM's sameName). */
+  function sameName(a, b) {
+    var norm = function (s) { return String(s || "").normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase(); };
+    return norm(a) !== "" && norm(a) === norm(b);
   }
 
-  function formatDate(iso) {
-    var d = new Date(iso);
-    return iso && !isNaN(d.getTime()) ? longDate.format(d) : "";
+  function setHeading(text, intro) {
+    heading.textContent = text;
+    if (lede) {
+      lede.textContent = intro || "";
+      lede.hidden = !intro;
+    }
   }
-
-  /* ---- rendering ------------------------------------------------------ */
 
   function renderMessage(title, children) {
-    heading.textContent = title;
+    setHeading(title, "");
     root.replaceChildren(el("div", { className: "bk-card" }, [el("p", { className: "bk-body", role: "alert" }, children)]));
     root.removeAttribute("aria-busy");
   }
 
-  function details(rows) {
-    var dl = el("dl", { className: "od-list" });
-    rows.forEach(function (row) {
-      dl.appendChild(el("dt", { text: row[0] }));
-      dl.appendChild(el("dd", { text: String(row[1] === null || row[1] === undefined ? "" : row[1]) }));
+  /* ---- the terms' light markup ----------------------------------------- */
+
+  /** "**Deposit.** You pay" as text and <strong>. */
+  function inline(text) {
+    return String(text).split(/(\*\*[^*]+\*\*)/).filter(Boolean).map(function (part) {
+      return /^\*\*[^*]+\*\*$/.test(part) ? el("strong", { text: part.slice(2, -2) }) : document.createTextNode(part);
     });
-    return dl;
   }
 
-  function statusCard(o) {
-    var submitted = formatDate(o.submitted_at);
-    return el("section", { className: "bk-card", "aria-labelledby": "os-next-title" }, [
-      el("p", { className: "od-status-line" }, [
-        el("span", { className: "od-status", text: String(o.status_label || "") }),
-        submitted ? el("span", { className: "od-submitted", text: "Submitted on " + submitted }) : null,
+  /**
+   * The text as elements: its first heading at level `base`, deeper ones
+   * below it, "- " lines as a list, everything else a paragraph.
+   */
+  function markup(text, base) {
+    var frag = document.createDocumentFragment();
+    var list = null;
+    var top = 0;
+    String(text || "").split("\n").forEach(function (line) {
+      var h = /^(#{1,4}) (.*)$/.exec(line);
+      if (h) {
+        list = null;
+        if (!top) top = h[1].length;
+        var level = Math.min(6, Math.max(base, base + h[1].length - top));
+        frag.appendChild(el("h" + level, { className: "od-doc__h" + (level - base + 1) }, inline(h[2])));
+        return;
+      }
+      if (line.slice(0, 2) === "- ") {
+        if (!list) frag.appendChild((list = el("ul", { className: "od-doc__list" })));
+        list.appendChild(el("li", null, inline(line.slice(2))));
+        return;
+      }
+      if (line.trim() === "") return;
+      list = null;
+      frag.appendChild(el("p", null, inline(line)));
+    });
+    return frag;
+  }
+
+  /* ---- the details form ------------------------------------------------- */
+
+  /* name -> { host, inputs, hint, label, radio, optional }: where each field's
+     error goes, and what the error summary calls it. */
+  var fields = {};
+  var form = null;
+  var errorSummary = null;
+  var sameBox = null;
+  var deliveryPart = null;
+  var continueButton = null;
+  var DELIVERY = ["delivery_line1", "delivery_line2", "delivery_city", "delivery_postcode"];
+
+  function track(name, host, inputs, meta) {
+    fields[name] = { host: host, inputs: inputs, hint: meta.hint || null, label: meta.label, radio: !!meta.radio, optional: !!meta.optional };
+  }
+
+  function textField(name, label, opts) {
+    opts = opts || {};
+    var id = "od-" + name;
+    var hintId = opts.hint ? "od-hint-" + name : null;
+    var control = el("input", {
+      id: id, name: name, className: "bk-input", required: !opts.optional, type: opts.type || "text",
+      inputmode: opts.inputmode, autocomplete: opts.autocomplete, autocapitalize: opts.autocapitalize,
+      spellcheck: opts.spellcheck, maxlength: opts.maxlength || 200, "aria-describedby": hintId,
+      oninput: function () { clearError(name); },
+    });
+    var wrap = el("div", { className: "bk-field" + (opts.span ? " od-span" : "") }, [
+      el("label", { for: id, text: label + (opts.optional && !opts.optionalInHint ? " (optional)" : "") }),
+      hintId ? el("span", { id: hintId, className: "od-hint", text: opts.hint }) : null,
+      control,
+    ]);
+    track(name, wrap, [control], { hint: hintId, label: opts.summaryLabel || label, optional: opts.optional });
+    return wrap;
+  }
+
+  /** Radio buttons drawn as the booking page's chips; none chosen to start with. */
+  function radioGroup(name, legend, items, opts) {
+    opts = opts || {};
+    var inputs = [];
+    var row = el("div", { className: "bk-times od-options" });
+    items.forEach(function (c, i) {
+      var input = el("input", {
+        type: "radio", name: name, value: c.value, id: i === 0 ? "od-" + name : "od-" + name + "-" + i, required: true,
+        onchange: function () { clearError(name); },
+      });
+      inputs.push(input);
+      row.appendChild(el("label", { className: "bk-chip bk-time od-option" }, [input, el("span", { className: "bk-time__inner", text: c.label })]));
+    });
+    var fieldset = el("fieldset", { className: "bk-fieldset od-span" }, [el("legend", { className: "bk-legend", text: legend }), row]);
+    track(name, fieldset, inputs, { label: opts.summaryLabel || legend, radio: true });
+    return fieldset;
+  }
+
+  function valueOf(name) {
+    var f = fields[name];
+    if (!f) return "";
+    if (f.radio) {
+      for (var i = 0; i < f.inputs.length; i++) if (f.inputs[i].checked) return f.inputs[i].value;
+      return "";
+    }
+    return String(f.inputs[0].value || "").trim();
+  }
+
+  function isShown(name) {
+    var f = fields[name];
+    return !!f && !f.host.closest("[hidden]");
+  }
+
+  function setError(name, message) {
+    var f = fields[name];
+    if (!f) return;
+    clearError(name);
+    var id = "od-err-" + name;
+    f.host.appendChild(el("span", { id: id, className: "bk-error", text: message }));
+    f.inputs.forEach(function (input) {
+      input.setAttribute("aria-invalid", "true");
+      input.setAttribute("aria-describedby", [f.hint, id].filter(Boolean).join(" "));
+    });
+  }
+
+  function clearError(name) {
+    var f = fields[name];
+    if (!f) return;
+    var message = document.getElementById("od-err-" + name);
+    if (message) message.remove();
+    f.inputs.forEach(function (input) {
+      input.removeAttribute("aria-invalid");
+      if (f.hint) input.setAttribute("aria-describedby", f.hint);
+      else input.removeAttribute("aria-describedby");
+    });
+  }
+
+  function clearAllErrors() {
+    Object.keys(fields).forEach(clearError);
+    errorSummary.hidden = true;
+    errorSummary.replaceChildren();
+  }
+
+  /** The message at the top of the form, with a link to each field in error. */
+  function showSummary(message, errors) {
+    var order = Object.keys(fields);
+    var rank = function (key) { var i = order.indexOf(key); return i === -1 ? order.length : i; };
+    var items = Object.keys(errors || {}).sort(function (a, b) { return rank(a) - rank(b); }).map(function (key) {
+      var f = fields[key];
+      var text = (f ? f.label + ": " : "") + errors[key];
+      if (!f || !isShown(key)) return el("li", { text: text });
+      var target = f.inputs[0];
+      return el("li", null, [el("a", {
+        href: "#" + target.id, className: "od-summary__link", text: text,
+        onclick: function (event) {
+          event.preventDefault();
+          target.focus({ preventScroll: true });
+          smoothScroll(target, "center");
+        },
+      })]);
+    });
+    errorSummary.replaceChildren(el("p", { className: "od-summary__title", role: "alert", text: message }));
+    if (items.length > 0) errorSummary.appendChild(el("ul", { className: "od-summary__list" }, items));
+    errorSummary.hidden = false;
+    errorSummary.focus({ preventScroll: true });
+    smoothScroll(errorSummary, "start");
+  }
+
+  /** Checked here so mistakes show at once; the CRM checks them all again. */
+  function validate() {
+    var errors = {};
+    var need = function (name, message) { if (isShown(name) && !valueOf(name)) errors[name] = message || "Required"; };
+    if (valueOf("full_name").length < 3) errors.full_name = "Enter your full name";
+    need("purchase_purpose", "Choose what you are buying for");
+    need("email");
+    if (!errors.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valueOf("email"))) errors.email = "Enter a valid email address";
+    if (valueOf("phone").replace(/\D/g, "").length < 7) errors.phone = "Enter your mobile number";
+    ["home_line1", "home_city"].forEach(function (name) { need(name); });
+    need("home_postcode", "Enter the postcode");
+    if (!sameBox.checked) {
+      ["delivery_line1", "delivery_city"].forEach(function (name) { need(name); });
+      need("delivery_postcode", "Enter a UK postcode: we deliver only in the UK");
+    }
+    return errors;
+  }
+
+  function details() {
+    var same = sameBox.checked;
+    return {
+      full_name: valueOf("full_name"),
+      purchase_purpose: valueOf("purchase_purpose"),
+      invoice_addressed_to: valueOf("invoice_addressed_to"),
+      email: valueOf("email"),
+      phone: valueOf("phone"),
+      home_line1: valueOf("home_line1"),
+      home_line2: valueOf("home_line2"),
+      home_city: valueOf("home_city"),
+      home_postcode: valueOf("home_postcode"),
+      delivery_same_as_home: same,
+      delivery_line1: same ? "" : valueOf("delivery_line1"),
+      delivery_line2: same ? "" : valueOf("delivery_line2"),
+      delivery_city: same ? "" : valueOf("delivery_city"),
+      delivery_postcode: same ? "" : valueOf("delivery_postcode"),
+    };
+  }
+
+  function card(id, title, children, opts) {
+    opts = opts || {};
+    var headingId = id + "-title";
+    return el("section", { className: "bk-card" + (opts.className ? " " + opts.className : ""), id: id, "aria-labelledby": headingId }, [
+      el("h2", { id: headingId, className: "bk-step", tabindex: "-1" }, opts.number ? [el("span", { className: "bk-step__no", text: opts.number }), title] : [title]),
+    ].concat(children));
+  }
+
+  /** What staff prepared: the loupes, the amounts and the estimated delivery. Fixed: the buyer cannot change them. */
+  function preparedCard(v) {
+    var a = v.amounts || {};
+    return card("od-prepared", "Order " + v.reference, [
+      el("dl", { className: "od-list" }, [
+        el("dt", { text: "Items" }), el("dd", { text: String(v.items || "") }),
+        el("dt", { text: "Price" }), el("dd", { text: gbp(a.price) + " (no VAT is charged)" }),
+        el("dt", { text: "Deposit (50%)" }), el("dd", { text: gbp(a.deposit) }),
+        el("dt", { text: "Balance (50%)" }), el("dd", { text: gbp(a.balance) }),
+        el("dt", { text: "Estimated delivery" }), el("dd", { text: String(v.estimated_delivery || "") + " (an estimate)" }),
       ]),
-      el("h2", { id: "os-next-title", className: "bk-step", text: "What happens next" }),
-      el("p", { className: "od-next", text: String(o.next_step || "") }),
+      el("p", { className: "bk-note", text: "If any of this isn't what we agreed, don't sign: email us first." }),
     ]);
   }
 
-  function paidPart(o) {
-    if (o.payment_confirmed_at) {
-      var after = SENT_OR_CLOSED.indexOf(o.status) === -1 ? " We'll send your loupes out." : "";
-      return el("p", { id: "os-paid-message", className: "od-done", tabindex: "-1", text: "Payment received, thank you." + after });
-    }
-    if (o.customer_marked_paid_at) {
-      return el("p", {
-        id: "os-paid-message", className: "od-done", tabindex: "-1",
-        text: "Thank you. We'll confirm as soon as the payment reaches us.",
+  function detailsForm() {
+    fields = {};
+    errorSummary = el("div", { className: "od-summary", id: "od-summary", tabindex: "-1", hidden: true });
+    sameBox = el("input", {
+      type: "checkbox", id: "od-delivery_same_as_home", name: "delivery_same_as_home", checked: true, "aria-controls": "od-delivery-fields",
+      onchange: function () { showDelivery(!sameBox.checked); },
+    });
+    deliveryPart = el("div", { className: "bk-grid od-reveal", id: "od-delivery-fields" }, [
+      textField("delivery_line1", "Address line 1", { span: true, autocomplete: "shipping address-line1", maxlength: 120, summaryLabel: "Delivery address line 1" }),
+      textField("delivery_line2", "Address line 2", { span: true, optional: true, autocomplete: "shipping address-line2", maxlength: 120, summaryLabel: "Delivery address line 2" }),
+      textField("delivery_city", "Town or city", { autocomplete: "shipping address-level2", maxlength: 80, summaryLabel: "Delivery town or city" }),
+      textField("delivery_postcode", "Postcode", { autocomplete: "shipping postal-code", autocapitalize: "characters", maxlength: 12, summaryLabel: "Delivery postcode" }),
+    ]);
+    continueButton = el("button", { type: "submit", className: "btn btn-primary bk-submit", text: "Continue to your order summary" });
+
+    form = el("form", { className: "bk-flow od-flow", id: "od-details-form", novalidate: true, "aria-label": "Your details", onsubmit: preview }, [
+      errorSummary,
+      card("od-details", "Your details", [
+        el("p", { className: "bk-body od-intro", text: "You are the buyer: the person who signs and personally owes the price." }),
+        el("div", { className: "bk-grid" }, [
+          textField("full_name", "Full name", { span: true, autocomplete: "name", autocapitalize: "words", maxlength: 120 }),
+          radioGroup("purchase_purpose", "Buying for", [
+            { value: "work", label: "My work as a dental professional" },
+            { value: "personal", label: "Personal use" },
+          ]),
+          textField("invoice_addressed_to", "Invoice addressed to (practice or company, for your records)", {
+            span: true, optional: true, optionalInHint: true, autocomplete: "organization", maxlength: 120,
+            hint: "Optional. You remain the buyer and personally owe the price.", summaryLabel: "Invoice addressed to",
+          }),
+          textField("email", "Email", {
+            type: "email", inputmode: "email", autocomplete: "email", spellcheck: "false", maxlength: 254,
+            hint: "We send every notice about your order to this address (clause 12.2).",
+          }),
+          textField("phone", "Mobile", { type: "tel", inputmode: "tel", autocomplete: "tel", maxlength: 30, hint: "For courier updates only." }),
+        ]),
+      ], { number: "1" }),
+      card("od-home", "Home address", [
+        el("p", { className: "od-hint od-lead", text: "Required for legal notices and court papers (clause 12.3)." }),
+        el("div", { className: "bk-grid" }, [
+          textField("home_line1", "Address line 1", { span: true, autocomplete: "address-line1", maxlength: 120, summaryLabel: "Home address line 1" }),
+          textField("home_line2", "Address line 2", { span: true, optional: true, autocomplete: "address-line2", maxlength: 120, summaryLabel: "Home address line 2" }),
+          textField("home_city", "Town or city", { autocomplete: "address-level2", maxlength: 80, summaryLabel: "Home town or city" }),
+          textField("home_postcode", "Postcode", { autocomplete: "postal-code", autocapitalize: "characters", maxlength: 12, summaryLabel: "Home postcode" }),
+        ]),
+      ], { number: "2" }),
+      card("od-delivery", "Delivery address (UK)", [
+        el("p", { className: "od-hint od-lead", text: "Someone aged 18 or over must sign. Reception staff count." }),
+        el("label", { className: "bk-consent od-check" }, [sameBox, el("span", { className: "bk-consent__label", text: "Deliver to my home address" })]),
+        deliveryPart,
+      ], { number: "3" }),
+      el("div", { className: "od-actions" }, [
+        el("p", { className: "bk-note od-notice" }, [
+          "We use these details to supply your order and to keep a record of the terms you sign, including the date, time, IP address and browser they were signed from. ",
+          el("a", { className: "bk-link", href: PRIVACY_URL, text: "Privacy notice" }),
+        ]),
+        continueButton,
+      ]),
+    ]);
+    showDelivery(false);
+    return form;
+  }
+
+  function showDelivery(on) {
+    deliveryPart.hidden = !on;
+    DELIVERY.forEach(function (name) {
+      var f = fields[name];
+      f.inputs.forEach(function (input) { input.required = on && !f.optional; });
+      if (!on) clearError(name);
+    });
+  }
+
+  /* ---- the text to sign ------------------------------------------------- */
+
+  var signPart = null;
+  var tickInputs = [];
+  var nameInput = null;
+  var signButton = null;
+  var signError = null;
+
+  function termsPdf(version) {
+    return TERMS_PDFS[version] || "";
+  }
+
+  /** Inactive until every box is ticked and a name is typed (ticks.md). */
+  function refreshSignButton() {
+    if (!signButton) return;
+    var ready = tickInputs.every(function (input) { return input.checked; }) && String(nameInput.value || "").trim() !== "";
+    signButton.setAttribute("aria-disabled", ready && !state.busy ? "false" : "true");
+  }
+
+  function signatureFieldError(message) {
+    var host = nameInput.closest(".bk-field");
+    var old = document.getElementById("od-err-signature_name");
+    if (old) old.remove();
+    nameInput.removeAttribute("aria-invalid");
+    nameInput.setAttribute("aria-describedby", "od-above-button");
+    if (!message) return;
+    host.appendChild(el("span", { id: "od-err-signature_name", className: "bk-error", text: message }));
+    nameInput.setAttribute("aria-invalid", "true");
+    nameInput.setAttribute("aria-describedby", "od-err-signature_name od-above-button");
+  }
+
+  function ticksError(message) {
+    var old = document.getElementById("od-err-ticks");
+    if (old) old.remove();
+    tickInputs.forEach(function (input) { input.removeAttribute("aria-invalid"); });
+    if (!message) return;
+    var box = document.getElementById("od-ticks");
+    box.appendChild(el("span", { id: "od-err-ticks", className: "bk-error", text: message }));
+    tickInputs.forEach(function (input) { if (!input.checked) input.setAttribute("aria-invalid", "true"); });
+  }
+
+  function signSection(doc, keepName) {
+    var pdf = termsPdf(doc.version);
+    tickInputs = [];
+    var ticks = el("div", { className: "od-ticks", id: "od-ticks" });
+    (doc.ticks || []).forEach(function (tick, i) {
+      var input = el("input", {
+        type: "checkbox", name: "ticks", value: String(tick.key), id: "od-tick-" + i,
+        onchange: function () { ticksError(""); refreshSignButton(); },
       });
+      tickInputs.push(input);
+      ticks.appendChild(el("label", { className: "bk-consent" }, [input, el("span", { className: "bk-consent__label", text: String(tick.label || "") })]));
+    });
+
+    nameInput = el("input", {
+      id: "od-signature_name", name: "signature_name", className: "bk-input", type: "text", autocomplete: "off",
+      autocapitalize: "words", spellcheck: "false", maxlength: 120, value: keepName || null, "aria-describedby": "od-above-button",
+      oninput: function () { signatureFieldError(""); refreshSignButton(); },
+    });
+    signError = el("p", { className: "bk-error od-sign-error", role: "alert", hidden: true });
+    signButton = el("button", { type: "submit", className: "btn btn-primary bk-submit od-sign-button", "aria-disabled": "true", text: String(doc.button || "") });
+
+    var editLink = el("a", {
+      href: "#od-details", className: "bk-link od-edit", text: "Edit your details",
+      onclick: function (event) { event.preventDefault(); editDetails(); },
+    });
+
+    var summaryBody = el("div", { className: "od-doc" }, [markup(doc.summary, 2)]);
+    var summaryHeading = summaryBody.querySelector("h2");
+    if (summaryHeading) {
+      summaryHeading.id = "od-summary-title";
+      summaryHeading.setAttribute("tabindex", "-1");
+      summaryHeading.className = "bk-step od-doc__title";
     }
-    if (o.status !== "submitted") return null;
+
+    var part = el("form", { className: "bk-flow od-flow", id: "od-sign", novalidate: true, "aria-label": "Sign your order", onsubmit: sign }, [
+      state.notice ? el("p", { className: "bk-card od-changed", role: "alert", text: state.notice }) : null,
+      el("section", { className: "bk-card", id: "od-order-summary", "aria-labelledby": "od-summary-title" }, [
+        summaryBody,
+        el("p", { className: "od-edit-line" }, ["Something wrong? ", editLink, ". You can change them until you sign."]),
+      ]),
+      el("section", { className: "bk-card", "aria-labelledby": "od-terms-title" }, [
+        el("h2", { id: "od-terms-title", className: "bk-step", text: String(doc.title || "") }),
+        el("p", { className: "od-agreement__version" }, [
+          "Version " + String(doc.version || "") + ", dated " + String(doc.dated || ""),
+          pdf ? " · " : "",
+          pdf ? el("a", { className: "bk-link", href: pdf, download: "", text: "Download PDF" }) : null,
+        ]),
+        el("div", {
+          className: "od-agreement od-doc", tabindex: "0", role: "region", "aria-label": "Text of our " + String(doc.title || "terms"),
+        }, [markup(doc.terms, 3)]),
+      ]),
+      el("section", { className: "bk-card od-doc", "aria-labelledby": "od-annex-title" }, [markup(doc.annex, 2)]),
+      el("section", { className: "bk-card od-doc od-keyterms", "aria-labelledby": "od-keyterms-title" }, [markup(doc.key_terms, 2)]),
+      el("section", { className: "bk-card", "aria-labelledby": "od-ticks-title" }, [
+        el("h2", { id: "od-ticks-title", className: "bk-step", text: String(doc.ticks_heading || "") }),
+        el("fieldset", { className: "bk-fieldset" }, [el("legend", { className: "bk-legend", text: "Tick each box" }), ticks]),
+      ]),
+      el("section", { className: "bk-card", "aria-labelledby": "od-signature-title" }, [
+        el("h2", { id: "od-signature-title", className: "bk-step", text: String(doc.signature_heading || "") }),
+        el("div", { className: "od-doc" }, (doc.signature || []).map(function (p) { return el("p", null, inline(p)); })),
+        el("div", { className: "bk-field od-signature" }, [el("label", { for: "od-signature_name", text: String(doc.field_label || "") }), nameInput]),
+        el("p", { className: "od-above-button", id: "od-above-button", text: String(doc.above_button || "") }),
+        signButton,
+        signError,
+        el("p", { className: "bk-note" }, [el("a", { className: "bk-link", href: PRIVACY_URL, text: "Privacy notice" })]),
+      ]),
+    ]);
+    // The ids the markup gives the annex and key terms headings, for their sections' labels.
+    var annexHeading = part.querySelectorAll("section.od-doc")[0].querySelector("h2");
+    if (annexHeading) annexHeading.id = "od-annex-title";
+    var keyHeading = part.querySelector(".od-keyterms h2");
+    if (keyHeading) keyHeading.id = "od-keyterms-title";
+    refreshSignButton();
+    return part;
+  }
+
+  function showSign(doc, keepName) {
+    state.doc = doc;
+    var fresh = signSection(doc, keepName);
+    if (signPart && signPart.parentNode) signPart.replaceWith(fresh);
+    else root.appendChild(fresh);
+    signPart = fresh;
+    form.hidden = true;
+    document.getElementById("od-prepared").hidden = true;
+    setHeading("Check and sign", "Check your order summary, read the terms, tick each box and sign by typing your name.");
+    focusHeading(document.getElementById("od-summary-title") || heading);
+  }
+
+  function editDetails() {
+    var name = nameInput ? nameInput.value : "";
+    state.notice = "";
+    state.doc = null;
+    if (signPart) signPart.remove();
+    signPart = null;
+    state.keepName = name;
+    form.hidden = false;
+    document.getElementById("od-prepared").hidden = false;
+    setHeading("Your order", signIntro());
+    focusHeading(document.getElementById("od-details-title"));
+  }
+
+  function signIntro() {
+    var terms = (state.view && state.view.terms) || {};
+    return "Give your details, then check your order summary, read our " + String(terms.title || "terms") + " and sign.";
+  }
+
+  /* ---- behaviour: preview and sign -------------------------------------- */
+
+  function setBusy(button, on, text, busyText) {
+    state.busy = on;
+    if (on) button.setAttribute("aria-busy", "true");
+    else button.removeAttribute("aria-busy");
+    button.disabled = on;
+    button.textContent = on ? busyText : text;
+  }
+
+  function preview(event) {
+    event.preventDefault();
+    if (state.busy) return;
+    clearAllErrors();
+    var errors = validate();
+    if (Object.keys(errors).length > 0) {
+      Object.keys(errors).forEach(function (name) { setError(name, errors[name]); });
+      showSummary(CHECK_FIELDS, errors);
+      return;
+    }
+    var given = details();
+    setBusy(continueButton, true, "Continue to your order summary", "Preparing your order summary…");
+    post("/api/order-preview", { token: token, details: given })
+      .then(function (answer) {
+        setBusy(continueButton, false, "Continue to your order summary");
+        var data = answer.data;
+        if (answer.res.ok && data.ok && data.document) {
+          state.details = given;
+          state.notice = "";
+          showSign(data.document, state.keepName || "");
+          return;
+        }
+        if (answer.res.status === 409 && data.code === "already_signed") return load();
+        var fieldErrors = data.fields && typeof data.fields === "object" ? data.fields : {};
+        Object.keys(fieldErrors).forEach(function (name) { setError(name, String(fieldErrors[name])); });
+        showSummary(String(data.error || "Sorry, something went wrong. Please try again."), fieldErrors);
+      })
+      .catch(function () {
+        setBusy(continueButton, false, "Continue to your order summary");
+        showSummary("We couldn't reach our order system. Check your connection and try again.", {});
+      });
+  }
+
+  function showSignError(message) {
+    signError.textContent = message;
+    signError.hidden = !message;
+  }
+
+  function sign(event) {
+    event.preventDefault();
+    if (state.busy || !state.doc) return;
+    var doc = state.doc;
+    var errors = (doc.errors && typeof doc.errors === "object") ? doc.errors : {};
+    showSignError("");
+    var missing = tickInputs.some(function (input) { return !input.checked; });
+    var typed = String(nameInput.value || "").trim();
+    ticksError(missing ? String(errors.missingTick || "Please tick each box to continue.") : "");
+    var nameWrong = !sameName(typed, state.details.full_name);
+    signatureFieldError(nameWrong ? String(errors.nameMismatch || "Please type your full name as the buyer.") : "");
+    if (missing || nameWrong) {
+      var first = missing ? document.getElementById("od-ticks") : nameInput;
+      if (missing) smoothScroll(first, "center");
+      else { nameInput.focus({ preventScroll: true }); smoothScroll(nameInput, "center"); }
+      return;
+    }
+
+    var label = String(doc.button || "");
+    setBusy(signButton, true, label, "Sending your order…");
+    post("/api/order", {
+      token: token,
+      sign: {
+        details: state.details,
+        version: doc.version,
+        sha256: doc.sha256,
+        ticks: tickInputs.filter(function (input) { return input.checked; }).map(function (input) { return input.value; }),
+        signature_name: typed,
+      },
+    })
+      .then(function (answer) {
+        var data = answer.data;
+        if (answer.res.ok && data.ok) {
+          // The same link is now the order's page; the button stays busy while it loads.
+          return load(true);
+        }
+        setBusy(signButton, false, label);
+        refreshSignButton();
+        if (answer.res.status === 409 && data.code === "already_signed") return load(true);
+        if (answer.res.status === 409 && data.code === "text_changed" && data.document) {
+          state.notice = TEXT_CHANGED;
+          showSign(data.document, typed);
+          return;
+        }
+        var fieldErrors = data.fields && typeof data.fields === "object" ? data.fields : {};
+        var detailKeys = Object.keys(fieldErrors).filter(function (key) { return fields[key]; });
+        if (detailKeys.length > 0) {
+          // Something in the details: back to them, with what to put right.
+          editDetails();
+          detailKeys.forEach(function (key) { setError(key, String(fieldErrors[key])); });
+          showSummary(String(data.error || CHECK_FIELDS), fieldErrors);
+          return;
+        }
+        if (fieldErrors.ticks) ticksError(String(fieldErrors.ticks));
+        if (fieldErrors.signature_name) signatureFieldError(String(fieldErrors.signature_name));
+        showSignError(fieldErrors.ticks || fieldErrors.signature_name ? "" : String(data.error || "Sorry, something went wrong. Please try again."));
+      })
+      .catch(function () {
+        setBusy(signButton, false, label);
+        refreshSignButton();
+        showSignError("We couldn't reach our order system. Check your connection and try again. Your order has not been sent unless your order page says so.");
+      });
+  }
+
+  function renderSign(v) {
+    setHeading("Your order", signIntro());
+    document.title = "Order " + v.reference + " | PENTAX Loupes UK";
+    state.doc = null;
+    signPart = null;
+    root.replaceChildren(preparedCard(v), detailsForm());
+    root.removeAttribute("aria-busy");
+    root.setAttribute("data-state", "sign");
+  }
+
+  /* ---- the signed order's page ------------------------------------------ */
+
+  /** The states this page shows in full (status.md); the rest follow when the CRM records them. */
+  var STATE_LABELS = { 1: "Order received", 2: "You've told us you've paid", 3: "Deposit received", 13: "Cancelled" };
+
+  var live = null;
+
+  function copyButton(value, what) {
+    var button = el("button", {
+      type: "button", className: "od-copy", "aria-label": "Copy " + what, text: "Copy",
+      onclick: function () {
+        copyText(value).then(function (ok) {
+          button.textContent = ok ? "Copied" : "Copy";
+          live.textContent = ok ? what + " copied" : "Couldn't copy: please select it and copy it yourself";
+          window.setTimeout(function () { button.textContent = "Copy"; }, 2000);
+        });
+      },
+    });
+    return button;
+  }
+
+  function copyText(value) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(value).then(function () { return true; }, function () { return fallbackCopy(value); });
+    }
+    return Promise.resolve(fallbackCopy(value));
+  }
+
+  function fallbackCopy(value) {
+    var area = el("textarea", { className: "od-copy-area", "aria-hidden": "true", readonly: true });
+    area.value = value;
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    area.remove();
+    return ok;
+  }
+
+  function payRow(label, shown, copy, what) {
+    return [
+      el("dt", { text: label }),
+      el("dd", { className: "od-pay__value" }, [el("span", { text: shown }), copy === null ? null : copyButton(copy, what)]),
+    ];
+  }
+
+  function amountsLine(a) {
+    return "Price " + gbp(a.price) + " | Deposit (50%) " + gbp(a.deposit) + " | Balance (50%) " + gbp(a.balance) + " | No VAT";
+  }
+
+  function orderFacts(v) {
+    var rows = [el("dt", { text: "Order reference" }), el("dd", { text: String(v.reference) }), el("dt", { text: "Your order" }), el("dd", { text: String(v.items || "") })];
+    if (v.amounts) rows.push(el("dt", { text: "Amounts" }), el("dd", { text: amountsLine(v.amounts) }));
+    return el("dl", { className: "od-list" }, rows);
+  }
+
+  function paidPart(v) {
     return el("div", { className: "od-paid" }, [
-      el("p", { className: "bk-body", text: "Once you've made the transfer, let us know here so we can look out for it." }),
       el("button", {
         type: "button", id: "os-paid-button", className: "btn btn-primary bk-submit",
-        disabled: state.paying, "aria-busy": state.paying ? "true" : null,
-        text: state.paying ? "Sending…" : "I've paid",
-        onclick: markPaid,
+        disabled: state.busy, "aria-busy": state.busy ? "true" : null,
+        text: state.busy ? "Sending…" : "I've paid", onclick: markPaid,
+      }),
+      el("p", {
+        className: "bk-note",
+        text: "Press this once you've sent the payment. It asks us to check our account. It isn't proof of payment: your payment counts when it reaches our account.",
       }),
       state.paidError ? el("p", { className: "bk-error", role: "alert", text: state.paidError }) : null,
     ]);
   }
 
-  function paymentCard(o) {
-    var p = o.payment;
-    var body = p && typeof p === "object"
-      ? [
-          el("p", { className: "bk-body", text: "Please pay by bank transfer to this account:" }),
-          details([["Account name", p.account_name], ["Sort code", p.sort_code], ["Account number", p.account_number]]),
-          el("p", { className: "od-reference" }, ["Payment reference: ", el("strong", { text: String(p.reference || "") })]),
-          el("p", { className: "bk-note od-reference-note", text: "Please use this as the reference for your transfer, so we can match the payment to your order." }),
-        ]
-      : [el("p", { className: "bk-body", text: "We'll send the bank details with your invoice." })];
-    return el("section", { className: "bk-card", "aria-labelledby": "os-pay-title" }, [
-      el("h2", { id: "os-pay-title", className: "bk-step", text: "Payment" }),
-    ].concat(body, [paidPart(o)]));
+  function state1(v) {
+    var a = v.amounts || {};
+    var p = v.payment;
+    var terms = v.terms || {};
+    var parts = [
+      el("p", { className: "od-reference" }, ["Order reference: ", el("strong", { text: String(v.reference) })]),
+      el("p", {
+        className: "bk-body",
+        text: "We've emailed a PDF copy of your signed " + String(terms.title || "") + ", version " + String(terms.version || "")
+          + ", to the address you gave us. If you didn't sign them, or anything is wrong, reply to that email and don't pay.",
+      }),
+      el("dl", { className: "od-list" }, [el("dt", { text: "Your order" }), el("dd", { text: String(v.items || "") })]),
+      v.amounts ? el("p", { className: "od-amounts", text: amountsLine(a) }) : null,
+      el("p", { className: "od-next", text: "Next: we email you the deposit invoice. Please pay the deposit within 7 days of the invoice date." }),
+      v.deposit_invoice_date && v.deposit_due_date
+        ? el("p", { className: "bk-body od-invoice-sent", text: "Deposit invoice sent: " + v.deposit_invoice_date + ". Please pay by: " + v.deposit_due_date + "." })
+        : null,
+    ];
+    var pay = p
+      ? el("section", { className: "od-pay", "aria-labelledby": "os-pay-title" }, [
+          el("h3", { id: "os-pay-title", className: "od-pay__title", text: "Pay by UK bank transfer:" }),
+          el("dl", { className: "od-list od-pay__list" }, []
+            .concat(payRow("Account name", String(p.account_name), String(p.account_name), "Account name"))
+            .concat(payRow("Sort code", String(p.sort_code), String(p.sort_code).replace(/\D/g, ""), "Sort code"))
+            .concat(payRow("Account number", String(p.account_number), String(p.account_number), "Account number"))
+            .concat(payRow("Payment reference", String(p.reference), String(p.reference), "Payment reference"))
+            .concat(v.amounts ? payRow("Amount", gbp(a.deposit), null) : [])),
+          el("p", { className: "bk-body" }, [
+            "Type the account name exactly as shown. Our bank details will not change during your order. If anyone sends you different details, even if the message seems to come from us, don't pay: start a new email to ",
+            mailLink(SUPPORT_EMAIL), ".",
+          ]),
+        ])
+      : null;
+    return parts.concat([pay, paidPart(v), el("p", { className: "bk-body" }, [
+      "You can cancel free of charge at any time before we send your loupes. Just email ", mailLink(SUPPORT_EMAIL), ".",
+    ])]);
   }
 
-  function orderCard(o) {
-    var order = o.order && typeof o.order === "object" ? o.order : null;
-    if (!order) return null;
-    return el("section", { className: "bk-card", "aria-labelledby": "os-order-title" }, [
-      el("h2", { id: "os-order-title", className: "bk-step", text: "Your loupes" }),
-      details([
-        ["Magnification", order.magnification],
-        ["Frame colour", order.frame_colour],
-        ["LED light", order.led_light_label],
-        ["Protective glasses", order.protective_glasses ? "Yes" : "No"],
-      ]),
-    ]);
+  function stateBody(v) {
+    switch (v.state) {
+      case 1:
+        return state1(v);
+      case 2:
+        return [
+          el("p", {
+            id: "os-paid-message", className: "od-next", tabindex: "-1",
+            text: "Thank you. You told us you paid on " + v.customer_marked_paid_at
+              + ". We'll check our account and email you when the money has reached us. If we can't find it, we'll email you.",
+          }),
+          orderFacts(v),
+        ];
+      case 3:
+        return [
+          el("p", {
+            className: "od-next",
+            text: (v.amounts ? "Your deposit of " + gbp(v.amounts.deposit) : "Your deposit") + " reached us on " + v.deposit_received_date + ". Thank you.",
+          }),
+          el("p", {
+            className: "bk-body",
+            text: "Estimated delivery: " + v.estimated_delivery + ". This is an estimate, and we'll tell you if it changes. You can still cancel free of charge until we send your loupes. Away when they're due? Email us and we'll hold them until you're back.",
+          }),
+          orderFacts(v),
+        ];
+      case 13:
+        return [
+          el("p", { className: "od-next", text: "This order has been cancelled." }),
+          el("p", { className: "bk-body" }, [
+            v.refund_by_date ? "If you paid a deposit, we refund it in full to the account it came from by " + v.refund_by_date + ". " : "",
+            "If this is a surprise, email ", mailLink(SUPPORT_EMAIL), ".",
+          ]),
+          orderFacts(v),
+        ];
+      default:
+        return [orderFacts(v)];
+    }
   }
 
-  function render() {
-    var o = state.order;
-    heading.textContent = "Order " + o.reference;
-    document.title = "Order " + o.reference + " | PENTAX Loupes UK";
-    root.replaceChildren.apply(root, [
-      statusCard(o),
-      paymentCard(o),
-      orderCard(o),
+  function renderStatus() {
+    var v = state.view;
+    live = el("p", { className: "od-live", "aria-live": "polite" });
+    var label = STATE_LABELS[v.state];
+    setHeading(v.state === 1 ? "Thank you. Your order is in." : "Order " + v.reference, "");
+    document.title = "Order " + v.reference + " | PENTAX Loupes UK";
+    root.replaceChildren(
+      el("section", { className: "bk-card", "aria-label": "Your order" }, [
+        label ? el("p", { className: "od-status-line" }, [el("span", { className: "od-status", text: label })]) : null,
+      ].concat(stateBody(v))),
       el("p", { className: "bk-note od-contact" }, ["Questions about your order? Email ", contactLink(), "."]),
-    ].filter(Boolean));
+      el("p", { className: "bk-note od-footer", text: String(v.footer || "") }),
+      live,
+    );
     root.removeAttribute("aria-busy");
-    root.setAttribute("data-state", "ready");
+    root.setAttribute("data-state", "status");
   }
-
-  /* ---- behaviour ------------------------------------------------------ */
 
   function markPaid() {
-    if (state.paying) return;
-    state.paying = true;
+    if (state.busy) return;
+    state.busy = true;
     state.paidError = "";
-    render();
-    post("/api/order-paid")
+    renderStatus();
+    post("/api/order-paid", { token: token })
       .then(function (answer) {
-        state.paying = false;
-        if (answer.res.ok && isOrder(answer.data)) {
-          state.order = answer.data;
-          render();
+        state.busy = false;
+        if (answer.res.ok && answer.data.stage === "status") {
+          state.view = answer.data;
+          renderStatus();
           var message = document.getElementById("os-paid-message");
           if (message) message.focus();
           return;
         }
-        state.paidError = (answer.data && answer.data.error) || "Sorry, something went wrong. Please try again.";
-        render();
+        state.paidError = String(answer.data.error || "Sorry, something went wrong. Please try again.");
+        renderStatus();
         var again = document.getElementById("os-paid-button");
         if (again) again.focus();
       })
       .catch(function () {
-        state.paying = false;
+        state.busy = false;
         state.paidError = "We couldn't reach our order system. Check your connection and try again.";
-        render();
+        renderStatus();
         var again = document.getElementById("os-paid-button");
         if (again) again.focus();
       });
   }
 
-  function load() {
+  /* ---- loading ---------------------------------------------------------- */
+
+  function load(afterSigning) {
     if (!token) {
-      renderMessage("This link isn't valid", [
-        "Please check the link in the email we sent you, or email ", contactLink(), " and we'll help.",
-      ]);
-      return;
+      renderMessage("This link isn't valid", ["Please check the link in the email we sent you, or email ", contactLink(), " and we'll help."]);
+      return Promise.resolve();
     }
-    post("/api/order-status")
+    return post("/api/order-status", { token: token })
       .then(function (answer) {
-        var data = answer.data || {};
-        if (answer.res.ok && isOrder(data)) {
-          state.order = data;
-          render();
+        var data = answer.data;
+        state.busy = false;
+        if (answer.res.ok && (data.stage === "sign" || data.stage === "status") && typeof data.reference === "string") {
+          state.view = data;
+          if (data.stage === "sign") renderSign(data);
+          else renderStatus();
+          if (afterSigning) focusHeading(heading);
           return;
         }
         var title = answer.res.status === 404 ? "We couldn't find this order" : "Your order";
-        if (data.unconfigured && data.error) renderMessage(title, [data.error]);
-        else {
-          renderMessage(title, [
-            data.error || "Your order couldn't be loaded just now. Please try again in a minute.",
-            " If you need help, email ", contactLink(), ".",
-          ]);
-        }
+        if (data.unconfigured && data.error) renderMessage(title, [String(data.error)]);
+        else renderMessage(title, [String(data.error || "Your order couldn't be loaded just now. Please try again in a minute."), " If you need help, email ", contactLink(), "."]);
       })
       .catch(function () {
-        renderMessage("Your order", [
-          "Your order couldn't be loaded just now. Please try again in a minute, or email ", contactLink(), ".",
-        ]);
+        state.busy = false;
+        renderMessage("Your order", ["Your order couldn't be loaded just now. Please try again in a minute, or email ", contactLink(), "."]);
       });
   }
 
-  load();
+  load(false);
 })();
