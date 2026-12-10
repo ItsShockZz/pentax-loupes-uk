@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en-GB" class="no-js">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Your order | PENTAX Loupes UK</title>
+<meta name="robots" content="noindex, nofollow" />
+<!-- The address of this page is the customer's private link: never pass it on. -->
+<meta name="referrer" content="no-referrer" />
+<meta name="theme-color" content="#0a0a0c" />
+<!-- Served at /order/<token> (see vercel.json rewrites), so every asset path is root-absolute. -->
+<link rel="icon" href="/favicon.ico" sizes="32x32" />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<link rel="preload" href="/fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="/css/main.css?v=20261210a" />
+<link rel="stylesheet" href="/css/book.css?v=20261116a" />
+</head>
+<body class="bk-page">
+
+<a class="skip-link" href="#main">Skip to content</a>
+
+<!-- A customer's order, after they submit /order: its status, what happens
+     next and how to pay. Loaded from the CRM through this site's own
+     /api/order-status and /api/order-paid (lib/order.js). -->
+<header class="nav nav--scrolled">
+  <div class="nav__inner">
+    <a class="nav__brand" href="/" aria-label="Smooth Optics presents PENTAX Loupes UK, back to the home page">
+      <span class="nav__brand-presents">Smooth Optics presents</span>
+      <span class="nav__brand-lockup">
+        <span class="nav__brand-mark">PENTAX</span>
+        <span class="nav__brand-sub">Loupes UK</span>
+      </span>
+    </a>
+    <a class="bk-back" href="/">Back<span class="bk-back__long"> to the site</span></a>
+  </div>
+</header>
+
+<main id="main">
+<section class="section bk-section">
+  <div class="container bk-container">
+    <span class="eyebrow">Your order</span>
+    <h1 class="headline bk-title" id="os-title" tabindex="-1">Your order</h1>
+
+    <div id="order-status" class="bk-flow" aria-busy="true" data-state="loading">
+      <p class="bk-card bk-muted">Loading your order…</p>
+    </div>
+
+    <noscript>
+      <p class="bk-card">
+        This page needs JavaScript to show your order. Please switch it on, or email
+        <a class="text-link" href="mailto:hello@smoothoptics.com">hello@smoothoptics.com</a>.
+      </p>
+    </noscript>
+  </div>
+</section>
+</main>
+
+<footer class="footer">
+  <div class="container">
+    <div class="footer__bottom">
+      <span>&copy; 2026 Smooth Optics · PENTAX Loupes UK.</span>
+      <span><a href="/privacy.html">Privacy</a> &nbsp;&middot;&nbsp; <a href="/terms.html">Terms</a> &nbsp;&middot;&nbsp; <a href="/cookies.html">Cookies</a></span>
+    </div>
+    <p class="footer__legal">Smooth Optics is a trading name of P4 ENTERPRISE LTD, registered in England and Wales, company number 15381917. Registered office: 167-169 Great Portland Street, 5th Floor, London, England, W1W 5PF.</p>
+  </div>
+</footer>
+
+<script src="/js/order-status.js?v=20261210a" defer></script>
+</body>
+</html>

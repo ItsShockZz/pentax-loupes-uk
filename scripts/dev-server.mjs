@@ -6,7 +6,8 @@
  *    inside a ~37 MB file, so Range requests are not optional — see README)
  *  - applies the same clean-URL rewrites as vercel.json
  *    (/p/:token → passport.html, /invite/:token → invite.html, /manage,
- *    /book → book.html)
+ *    /book → book.html, /order → order.html, /order/:token →
+ *    order-status.html)
  *  - mounts every api/**.js handler the way Vercel does (file-based routes,
  *    [param] folders become req.query values)
  *  - reads a local .env and falls back to the development admin key
@@ -60,6 +61,8 @@ const REWRITES = [
   [/^\/invite\/[^/]+\/?$/, "/invite.html"],
   [/^\/manage\/?$/, "/manage.html"],
   [/^\/book\/?$/, "/book.html"],
+  [/^\/order\/?$/, "/order.html"],
+  [/^\/order\/[^/]+\/?$/, "/order-status.html"],
 ];
 
 const routes = buildRoutes(path.join(ROOT, "api"));
@@ -111,6 +114,7 @@ server.listen(PORT, HOST, () => {
       `  Example invite    ${base}/invite/example`,
       `  Passport manager  ${base}/manage   (key: ${process.env.PASSPORT_ADMIN_KEY})`,
       `  Booking page      ${base}/book   (times and bookings from ${process.env.CRM_BOOKING_URL || process.env.CRM_WEBHOOK_URL || "the CRM, once CRM_WEBHOOK_URL is set"})`,
+      `  Order page        ${base}/order   (form and orders from the same CRM; status at /order/<token>)`,
       `  Data store        ${redis ? "Redis (REST)" : path.join(ROOT, ".data", "passport-store.json")}`,
       "",
     ].join("\n"),

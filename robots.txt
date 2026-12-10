@@ -1,10 +1,11 @@
 User-agent: *
 Allow: /
 
-# Customer passports, invites and the staff manager are private.
+# Customer passports, invites, orders and the staff manager are private.
 Disallow: /p/
 Disallow: /invite/
 Disallow: /manage
+Disallow: /order
 Disallow: /passport.html
 Disallow: /invite.html
 Disallow: /manage.html
