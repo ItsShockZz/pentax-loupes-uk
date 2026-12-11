@@ -192,9 +192,12 @@ test("the text to sign is shown in the terms' order, with the PDF, the Edit link
   assert.deepEqual([...order].sort((a, b) => a - b), order);
   assert.match(js, /"Edit your details"/);
   assert.match(js, /"Download PDF"/);
-  assert.match(js, /"SO-TCS-1\.0": "\/legal\/terms-of-sale-SO-TCS-1\.0\.pdf"/);
-  assert.ok(fs.statSync(new URL("../legal/terms-of-sale-SO-TCS-1.0.pdf", import.meta.url)).size > 10_000);
-  assert.match(read("legal/terms-of-sale-SO-TCS-1.0.pdf").slice(0, 5), /^%PDF-/);
+  // Every version anyone signed keeps its PDF; SO-TCS-1.1 (11 December 2026) is the one offered now.
+  for (const version of ["1.0", "1.1"]) {
+    assert.match(js, new RegExp(`"SO-TCS-${version.replace(".", "\\.")}": "/legal/terms-of-sale-SO-TCS-${version.replace(".", "\\.")}\\.pdf"`));
+    assert.ok(fs.statSync(new URL(`../legal/terms-of-sale-SO-TCS-${version}.pdf`, import.meta.url)).size > 10_000);
+    assert.match(read(`legal/terms-of-sale-SO-TCS-${version}.pdf`).slice(0, 5), /^%PDF-/);
+  }
   assert.match(js, /PRIVACY_URL = "\/privacy\.html"/);
   // The terms scroll in their own box, reachable by keyboard; the annex and the key terms sit outside it.
   assert.match(js, /className: "od-agreement od-doc", tabindex: "0", role: "region"/);
@@ -305,7 +308,7 @@ test("the order page words a consumer's value claim (clause 14.2(b)) as a claim,
   // ... with the consumer's 14.2(b) rights: a lower value, and a late return refunded under clause 9.
   assert.ok(paid.includes("Under clause 14.2(b) of your terms we may claim their value: the price, unless you show us it was lower."));
   assert.ok(paid.includes("If you think their value was lower, reply to our email. "));
-  assert.ok(paid.includes("If the loupes reach us before any court claim, we drop the claim and refund under clause 9 of your terms."));
+  assert.ok(paid.includes("If the loupes still reach us, we drop the claim and refund under clause 9 of your terms."));
   assert.ok(paid.includes("refund the difference, \" + gbp(v.value_refund) + \", to the account your deposit came from within 14 days"));
   // Overdue: the claim is still dropped if the loupes come back first (clause 14.2(b)).
   const overdue = js.slice(js.indexOf("} else if (v.state === 11)"), js.indexOf("} else if (v.balance_received_date)"));
@@ -331,7 +334,7 @@ test("the order page never asks a buyer who paid in full early for the balance (
   assert.ok(seven.includes("the loupes are yours: we keep what you paid and the order is closed (clauses 7.1(c) and 8.4 of your terms)."));
   assert.ok(seven.includes("v.consumer"));
   assert.ok(seven.includes("we may keep what you paid as their value (clause 14.2(b) of your terms): \" + PAID_CLAIM_RIGHTS"));
-  assert.ok(js.includes('var PAID_CLAIM_RIGHTS = "the price, unless you show us it was lower. If you think it was, reply to our email. If the loupes reach us before any court claim, we drop the claim and refund under clause 9 of your terms.";'));
+  assert.ok(js.includes('var PAID_CLAIM_RIGHTS = "the price, unless you show us it was lower. If you think it was, reply to our email. If the loupes still reach us, we drop the claim and refund under clause 9 of your terms.";'));
   // Every promise of a refund keeps the damage condition (clauses 9.4 to 9.6): states 5, 6, 7 and 10.
   assert.ok(js.includes('var REFUND_ALL = "we refund everything you paid, less any deduction for damage we email you about first (clauses 9.4 to 9.6 of your terms)";'));
   assert.doesNotMatch(js, /refund everything you paid(\.|"|\))/);
@@ -553,7 +556,7 @@ test("the order page confirms a return notice withdrawn while the trial is pause
 });
 
 test("the order page loads the round-6 script", () => {
-  assert.ok(read("order-status.html").includes("/js/order-status.js?v=20261211g"));
+  assert.ok(read("order-status.html").includes("/js/order-status.js?v=20261211h"));
 });
 
 test("a consumer's label (state 7) gives their final return day and a value claim, never the balance or 7.1(c)", () => {
@@ -590,4 +593,19 @@ test("the order page's badge: \"Kept\" for a keep day by another route, \"Keepin
   const js = read("js/order-status.js");
   assert.ok(js.includes('if (!v.value_claim && v.state === 10 && v.keep_day) label = "Kept";'));
   assert.ok(js.includes('if ((v.state === 6 || v.state === 7) && v.notice_withdrawn_date) label = "Keeping the loupes";'));
+});
+
+test("round 9: returns go to support@ only, more days can be asked for, and the order page speaks of no court claim", () => {
+  const js = read("js/order-status.js");
+  assert.ok(!js.includes("HELLO_EMAIL"));
+  assert.match(js, /"Before your trial ends, email ", mailLink\(SUPPORT_EMAIL\),\n\s+", or reply to one of our emails, saying you're returning them\./);
+  assert.match(js, /"Need a few more days to decide\? Email ", mailLink\(SUPPORT_EMAIL\), " before your trial ends and ask for more time\. If we agree, we'll email you your new end date\."/);
+  // The signing form's address hint (the contract) is the one place the page may say "court".
+  assert.deepEqual(js.match(/[^"]*court[^"]*/g), ["Required for legal notices and court papers (clause 12.3)."]);
+  assert.ok(!/collection|collector/i.test(js));
+  const returns = read("returns.html");
+  assert.match(returns, /<strong>If you don&rsquo;t want them,<\/strong> email <a href="mailto:support@smoothoptics\.com">support@smoothoptics\.com<\/a>, or reply to one of our emails, before the trial ends\./);
+  assert.match(returns, /<strong>Need a few more days to decide\?<\/strong>/);
+  assert.ok(!returns.includes("mailto:hello@smoothoptics.com\">hello@smoothoptics.com</a> or"));
+  assert.ok(!/heydari|abbeyfields/i.test(read("privacy.html")));
 });

@@ -37,7 +37,7 @@
 
   var TOKEN = /^[A-Za-z0-9_-]{43}$/;
   /** The terms on their own, by version, for "Download PDF" beside the box (made from the CRM's text). */
-  var TERMS_PDFS = { "SO-TCS-1.0": "/legal/terms-of-sale-SO-TCS-1.0.pdf" };
+  var TERMS_PDFS = { "SO-TCS-1.0": "/legal/terms-of-sale-SO-TCS-1.0.pdf", "SO-TCS-1.1": "/legal/terms-of-sale-SO-TCS-1.1.pdf" };
   var PRIVACY_URL = "/privacy.html";
   var SUPPORT_EMAIL = "support@smoothoptics.com";
   var CHECK_FIELDS = "Please check the highlighted fields.";
@@ -700,7 +700,6 @@
   };
   /** A consumer who cancelled and did not send the loupes back (clause 14.2(b)): never "kept" or "balance". */
   var VALUE_CLAIM_LABELS = { 10: "Loupes not returned", 11: "Payment overdue", 12: "Paid" };
-  var HELLO_EMAIL = "hello@smoothoptics.com";
 
   /** A link the CRM gave (the courier's tracking, our return label): https only, opened apart from this page. */
   function outLink(url, text) {
@@ -826,14 +825,14 @@
 
   function returnNoticeLine(prefix, ref) {
     return el("p", { className: "bk-body" }, [
-      prefix + "Before your trial ends, email ", mailLink(HELLO_EMAIL), " or ", mailLink(SUPPORT_EMAIL),
+      prefix + "Before your trial ends, email ", mailLink(SUPPORT_EMAIL),
       ", or reply to one of our emails, saying you're returning them. Please include your order reference, " + ref + ". We confirm within 1 working day. If you don't hear from us, check your spam folder and email us again.",
     ]);
   }
   /** Every promise of a refund keeps its condition (clauses 9.4 to 9.6). */
   var REFUND_ALL = "we refund everything you paid, less any deduction for damage we email you about first (clauses 9.4 to 9.6 of your terms)";
   /** A consumer who paid in full keeps their clause 14.2(b) rights: a lower value, and a late return still refunded. */
-  var PAID_CLAIM_RIGHTS = "the price, unless you show us it was lower. If you think it was, reply to our email. If the loupes reach us before any court claim, we drop the claim and refund under clause 9 of your terms.";
+  var PAID_CLAIM_RIGHTS = "the price, unless you show us it was lower. If you think it was, reply to our email. If the loupes still reach us, we drop the claim and refund under clause 9 of your terms.";
 
   /** A return notice withdrawn while the trial was paused for a fault (clause 6.9): no label, the keep day waits. */
   function withdrawnState(v) {
@@ -859,6 +858,7 @@
       v.balance_received_date
         ? p("Your balance reached us on " + v.balance_received_date + ". Thank you. Paying early doesn't end your trial: if you return the loupes, " + REFUND_ALL + ".")
         : p("Keeping them? Do nothing. The balance of " + gbp(v.amounts ? v.amounts.balance : 0) + " will be due on " + v.balance_due_date + "."),
+      el("p", { className: "bk-body" }, ["Need a few more days to decide? Email ", mailLink(SUPPORT_EMAIL), " before your trial ends and ask for more time. If we agree, we'll email you your new end date."]),
       returnNoticeLine("Returning them? ", String(v.reference)),
       p("Not sure? Send a return notice to be safe. If you then decide to keep them, email us before you post them."),
       p("A fault? Email us with photos before your trial ends. Your trial pauses while we look into it."),
@@ -907,7 +907,7 @@
             "if you haven't handed the loupes to the courier by the end of " + v.final_return_day + ", we may claim their value (clause 14.2(b) of your terms): the price"
               + (v.amounts ? ", " + gbp(v.amounts.price) : "") + ", unless you show us it was lower. We would keep your deposit"
               + (v.amounts ? " of " + gbp(v.amounts.deposit) : "") + " towards it, so up to " + gbp(v.amounts ? v.amounts.balance : 0)
-              + " would be due 7 days after that day. If the loupes reach us before any court claim, we drop the claim and deal with them under clause 9 of your terms.",
+              + " would be due 7 days after that day. If the loupes still reach us, we drop the claim and deal with them under clause 9 of your terms.",
           ]
           : [
             el("strong", { text: "Important: " }),
@@ -931,7 +931,7 @@
             + ". Under clause 14.2(b) of your terms, we are claiming their value, " + gbp(v.goods_value) + ". We keep your deposit"
             + (v.amounts ? " of " + gbp(v.amounts.deposit) : "") + " towards it, so " + gbp(due) + " is due on " + v.due_date + ".",
         }),
-        p("If the loupes reach us before we start a court claim, we drop this claim and deal with them under clause 9 of your terms. If you think their value was lower, or that you did hand them to the courier in time, reply to our email."),
+        p("If the loupes still reach us, we drop this claim and deal with them under clause 9 of your terms. If you think their value was lower, or that you did hand them to the courier in time, reply to our email."),
       ];
     } else if (v.state === 11) {
       lead = [
@@ -939,7 +939,7 @@
         p("If you've paid, press \"I've paid\". If not, please pay today, or reply to our email if something is wrong. We don't claim interest. Clause 11 of your terms explains what happens if a payment stays unpaid."),
       ];
       if (v.value_claim) {
-        lead.push(p("If the loupes reach us before we start a court claim, we drop this claim and deal with them under clause 9 of your terms (clause 14.2(b))."));
+        lead.push(p("If the loupes still reach us, we drop this claim and deal with them under clause 9 of your terms (clause 14.2(b))."));
       }
     } else if (v.balance_received_date) {
       // Paid in full in the trial (clause 7.2), and the trial has ended: nothing to pay.
@@ -1038,7 +1038,7 @@
               + (v.value_refund
                 ? " You showed us it was lower, " + gbp(v.goods_value) + ": we keep that, and refund the difference, " + gbp(v.value_refund) + ", to the account your deposit came from within 14 days. Nothing more is owed on this order."
                 : " We keep what you paid towards it, so nothing more is owed on this order.") }),
-            p((v.value_refund ? "" : "If you think their value was lower, reply to our email. ") + "If the loupes reach us before any court claim, we drop the claim and refund under clause 9 of your terms."),
+            p((v.value_refund ? "" : "If you think their value was lower, reply to our email. ") + "If the loupes still reach us, we drop the claim and refund under clause 9 of your terms."),
             orderFacts(v),
           ];
         }
