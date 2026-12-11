@@ -1,8 +1,8 @@
-// The browser (js/passport-common.js) and the server (lib/passport/options.js)
+// The browser (js/passport-common.js) and the server (api/_lib/passport/options.js)
 // each carry a copy of the option lists. This test fails the moment they drift.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import * as server from "../lib/passport/options.js";
+import * as server from "../api/_lib/passport/options.js";
 
 await import("../js/passport-common.js");
 const client = globalThis.PassportCommon;

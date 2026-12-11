@@ -15,8 +15,8 @@ import {
   readJsonBody,
   sendJson,
   STORAGE_MESSAGE,
-} from "../../lib/passport/http.js";
-import { createStore } from "../../lib/passport/store.js";
+} from "../_lib/passport/http.js";
+import { createStore } from "../_lib/passport/store.js";
 import {
   baseUrl,
   checkinEntry,
@@ -28,7 +28,7 @@ import {
   recordActivity,
   supportEntry,
   text,
-} from "../../lib/passport/service.js";
+} from "../_lib/passport/service.js";
 
 const NOT_FOUND = "This passport link isn't available. If you think it should be, contact the UK team.";
 

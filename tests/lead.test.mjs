@@ -204,7 +204,7 @@ test("enquiries reach the CRM as signed structured leads, and failures never blo
 });
 
 test("submitting beside the statement records the agreement, with the words the server holds, and sends it to the CRM", async () => {
-  const { CONSENT_STATEMENTS, CONSENT_VERSION } = await import("../lib/passport/leads.js");
+  const { CONSENT_STATEMENTS, CONSENT_VERSION } = await import("../api/_lib/passport/leads.js");
   const realFetch = globalThis.fetch;
   const sent = [];
   process.env.CRM_WEBHOOK_URL = "https://pentax-crm.example/api/ingest/webhook";
@@ -241,7 +241,7 @@ test("submitting beside the statement records the agreement, with the words the 
 });
 
 test("the words beside each submit button are the words the server records", async () => {
-  const { CONSENT_STATEMENTS, CONSENT_VERSION } = await import("../lib/passport/leads.js");
+  const { CONSENT_STATEMENTS, CONSENT_VERSION } = await import("../api/_lib/passport/leads.js");
   const html = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const notes = [...html.matchAll(/<p class="consent-note" data-consent="([^"]*)">([\s\S]*?)<\/p>/g)].map((m) => ({
     version: m[1],
@@ -282,7 +282,13 @@ test("without storage: forwarded to the CRM when configured, otherwise a clear 5
     assert.equal(status.body.ok, false);
     assert.equal(status.body.storage, false);
     assert.equal(status.body.crm, "unconfigured");
+    assert.equal(status.body.alerts_to, "missing");
     assert.match(status.body.hint, /CRM_WEBHOOK_URL/);
+    process.env.PASSPORT_NOTIFY_TO = "team@example.com";
+    const withRecipient = await call(leadRoute, { method: "GET" });
+    assert.equal(withRecipient.body.alerts_to, "set");
+    assert.doesNotMatch(JSON.stringify(withRecipient.body), /team@example\.com/);
+    delete process.env.PASSPORT_NOTIFY_TO;
 
     process.env.CRM_WEBHOOK_URL = "https://pentax-crm.example/api/ingest/webhook";
     process.env.CRM_WEBHOOK_SECRET = "s3cret";

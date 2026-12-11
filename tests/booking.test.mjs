@@ -2,14 +2,14 @@
 //
 // The page is this site's own (book.html + js/book.js). The times and the
 // bookings live in the CRM, which this site's server reaches through
-// /api/book-slots and /api/book (lib/booking.js), signing each booking with
+// /api/book-slots and /api/book (api/_lib/booking.js), signing each booking with
 // the shared CRM secret. Nothing here reaches a real CRM: fetch is a stand-in.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createHmac } from "node:crypto";
 import { Readable } from "node:stream";
-import { crmOrigin, fetchSlots, forwardBooking, pickBooking, signBooking } from "../lib/booking.js";
+import { crmOrigin, fetchSlots, forwardBooking, pickBooking, signBooking } from "../api/_lib/booking.js";
 
 const read = (file) => fs.readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
 

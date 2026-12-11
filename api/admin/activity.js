@@ -12,9 +12,9 @@ import {
   requireAdmin,
   sendJson,
   STORAGE_MESSAGE,
-} from "../../lib/passport/http.js";
-import { createStore } from "../../lib/passport/store.js";
-import { listActivity, setActivityStatus, text } from "../../lib/passport/service.js";
+} from "../_lib/passport/http.js";
+import { createStore } from "../_lib/passport/store.js";
+import { listActivity, setActivityStatus, text } from "../_lib/passport/service.js";
 
 export default handler(async (req, res) => {
   assertMethod(req, "GET", "PATCH");

@@ -14,9 +14,9 @@ import {
   readJsonBody,
   sendJson,
   STORAGE_MESSAGE,
-} from "../../lib/passport/http.js";
-import { createStore } from "../../lib/passport/store.js";
-import { baseUrl, EXAMPLE_PASSPORT, findByToken, honeypot, notify, recordActivity, referralEntry } from "../../lib/passport/service.js";
+} from "../_lib/passport/http.js";
+import { createStore } from "../_lib/passport/store.js";
+import { baseUrl, EXAMPLE_PASSPORT, findByToken, honeypot, notify, recordActivity, referralEntry } from "../_lib/passport/service.js";
 
 const NOT_FOUND = "This invitation link isn't active any more. You can still request a demonstration on our website.";
 

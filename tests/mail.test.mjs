@@ -1,9 +1,9 @@
-// lib/passport/mail.js — the SMTP transport against a fake server, message
+// api/_lib/passport/mail.js — the SMTP transport against a fake server, message
 // building, and the notify() wiring that api/lead.js relies on.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
-import { addressOf, buildMessage, dotStuff, encodeAddress, encodeHeaderText, smtpConfig, smtpSend } from "../lib/passport/mail.js";
+import { addressOf, buildMessage, dotStuff, encodeAddress, encodeHeaderText, smtpConfig, smtpSend } from "../api/_lib/passport/mail.js";
 
 /** A tiny SMTP server that records the conversation and the message body. */
 function fakeSmtpServer({ authMethods = "PLAIN LOGIN", failRcpt = false } = {}) {
@@ -168,11 +168,18 @@ test("notify() goes to the UK team's inbox by default", async () => {
   delete process.env.PASSPORT_NOTIFY_TO;
   delete process.env.PASSPORT_NOTIFY_FROM;
   try {
-    const { notify, DEFAULT_NOTIFY_TO } = await import("../lib/passport/service.js");
-    assert.equal(DEFAULT_NOTIFY_TO, "drpuyanheydari@gmail.com");
+    const service = await import("../api/_lib/passport/service.js");
+    const { notify, notificationsConfigured } = service;
+    // No address is kept in the code: without PASSPORT_NOTIFY_TO nothing is sent.
+    assert.equal("DEFAULT_NOTIFY_TO" in service, false);
+    assert.equal(notificationsConfigured(), false);
+    const before = sessions.length;
+    assert.equal(await notify({ subject: "New lead", lines: ["hello"] }), false);
+    assert.equal(sessions.length, before);
+    process.env.PASSPORT_NOTIFY_TO = "team@example.com";
     assert.equal(await notify({ subject: "New lead", lines: ["hello"] }), true);
     const session = sessions[sessions.length - 1];
-    assert.ok(session.commands.includes(`RCPT TO:<${DEFAULT_NOTIFY_TO}>`));
+    assert.ok(session.commands.includes("RCPT TO:<team@example.com>"));
     const auth = session.commands.find((c) => c.startsWith("AUTH PLAIN "));
     assert.equal(Buffer.from(auth.slice("AUTH PLAIN ".length), "base64").toString("utf8"), "\0someone@gmail.com\0abcdefghijklmnop");
   } finally {
@@ -196,7 +203,7 @@ test("notify() delivers a new-lead alert through SMTP when configured", async ()
   });
   delete process.env.PASSPORT_NOTIFY_FROM;
   try {
-    const { notify, notificationsConfigured } = await import("../lib/passport/service.js");
+    const { notify, notificationsConfigured } = await import("../api/_lib/passport/service.js");
     assert.equal(notificationsConfigured(), true);
     const ok = await notify({ subject: "New lead: Quote request — Mr Tom Okafor", lines: ["A new quote request has been submitted.", "Name: Mr Tom Okafor"], replyTo: "tom@example.com" });
     assert.equal(ok, true);

@@ -1,7 +1,7 @@
 /**
  * /api/order — the buyer signs their order at smoothoptics.com/order/<token>.
  *   POST { token, sign: { details, version, sha256, ticks, signature_name } }
- *                                     (lib/order.js DETAIL_FIELDS, SIGN_FIELDS)
+ *                                     (api/_lib/order.js DETAIL_FIELDS, SIGN_FIELDS)
  *
  * Checked to come from this site, then forwarded, signed, to the CRM with the
  * visitor's IP address and browser user agent, which it keeps with the
@@ -11,8 +11,8 @@
  * limit. Its answer is passed back as it is, so the page shows the CRM's own
  * messages, which are the terms' own words.
  */
-import { assertMethod, assertSameOrigin, clientIp, handler, readJsonBody, sendJson } from "../lib/passport/http.js";
-import { forwardOrder } from "../lib/order.js";
+import { assertMethod, assertSameOrigin, clientIp, handler, readJsonBody, sendJson } from "./_lib/passport/http.js";
+import { forwardOrder } from "./_lib/order.js";
 
 export default handler(async (req, res) => {
   assertMethod(req, "POST");

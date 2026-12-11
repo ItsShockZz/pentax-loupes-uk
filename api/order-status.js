@@ -3,11 +3,11 @@
  *   POST { token }
  *
  * The token travels in the body, not the URL, so it stays out of logs.
- * Forwarded, signed, to the CRM with the visitor's IP address (lib/order.js);
+ * Forwarded, signed, to the CRM with the visitor's IP address (api/_lib/order.js);
  * its answer is passed back as it is.
  */
-import { assertMethod, assertSameOrigin, clientIp, handler, readJsonBody, sendJson } from "../lib/passport/http.js";
-import { fetchOrderStatus } from "../lib/order.js";
+import { assertMethod, assertSameOrigin, clientIp, handler, readJsonBody, sendJson } from "./_lib/passport/http.js";
+import { fetchOrderStatus } from "./_lib/order.js";
 
 export default handler(async (req, res) => {
   assertMethod(req, "POST");

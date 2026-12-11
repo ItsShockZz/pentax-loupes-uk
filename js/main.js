@@ -826,7 +826,7 @@ function leadRequestKey() {
  * button (the paragraph marked data-consent in index.html), or "" when there
  * is none. Sending the version, rather than a yes, ties what is recorded to
  * what was on the page: the server keeps its own copy of the words for each
- * version (lib/passport/leads.js), so a form without the statement can never
+ * version (api/_lib/passport/leads.js), so a form without the statement can never
  * claim the agreement.
  */
 function consentShown(scope) {
@@ -1115,7 +1115,7 @@ function initConfigurator() {
 
       // Real submission: /api/lead stores the quote request, forwards it to
       // the CRM and emails the UK team. Every check above is repeated
-      // server-side (lib/passport/leads.js).
+      // server-side (api/_lib/passport/leads.js).
       const honeypot = document.getElementById("cfgWebsite");
       const payload = {
         kind: "quote",
@@ -1242,7 +1242,7 @@ function initDemoForm() {
 
     // Real submission: /api/lead stores the enquiry, forwards it to the CRM
     // and emails the UK team. Every check above is repeated server-side
-    // (lib/passport/leads.js).
+    // (api/_lib/passport/leads.js).
     const f = form.elements;
     const payload = {
       kind: "demo",

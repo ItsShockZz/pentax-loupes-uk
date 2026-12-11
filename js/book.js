@@ -4,7 +4,7 @@
  * Loads the free times and the form's wording from /api/book-slots, lets the
  * visitor pick a day and a time and fill in five fields, and posts the booking
  * to /api/book. Both are this site's own endpoints, which talk to the CRM
- * (lib/booking.js). The consent wording, the professions and the notice come
+ * (api/_lib/booking.js). The consent wording, the professions and the notice come
  * from the CRM, so the words shown here are the words it records.
  *
  * Every piece of text from the server goes in through textContent, never as

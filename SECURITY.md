@@ -194,10 +194,10 @@ See `TODO.md` for the actioned/owner-facing version of this list.
 ## Loupe passport backend (added 2026-09-13)
 
 The "no backend" statements above are now historical: the passport feature
-adds Vercel Functions under `api/` with shared code in `lib/passport/`. What
+adds Vercel Functions under `api/` with shared code in `api/_lib/passport/`. What
 was promised in "when a real backend arrives" is implemented there:
 
-- **Server-side validation** of every field (`lib/passport/service.js`),
+- **Server-side validation** of every field (`api/_lib/passport/service.js`),
   independent of the browser checks. Unknown options, over-long text and
   out-of-range numbers are rejected with a 400 that names the field.
 - **Abuse guards on public endpoints:** same-origin check on every POST

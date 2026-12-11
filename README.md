@@ -133,7 +133,7 @@ How it fits the site:
   codes are inline SVG, so the CSP in `vercel.json` is unchanged.
 - `api/` holds the Vercel Functions (`api/passport/[token].js`,
   `api/invite/[token].js`, `api/admin/passports.js`, `api/admin/activity.js`);
-  shared code lives in `lib/passport/`. Every field is re-validated on the
+  shared code lives in `api/_lib/passport/`. Every field is re-validated on the
   server; public POSTs are same-origin only, honeypot-checked, idempotent per
   request key and rate limited per passport and per IP.
 - Storage is Redis over REST in production (Vercel's Upstash integration) and
@@ -168,7 +168,7 @@ Go live, once:
 
 Both homepage forms are live: "Request a demonstration" and the configurator's
 quote request POST to `/api/lead` ([api/lead.js](api/lead.js)), which
-re-validates every field ([lib/passport/leads.js](lib/passport/leads.js)),
+re-validates every field ([api/_lib/passport/leads.js](api/_lib/passport/leads.js)),
 stores the enquiry alongside the passport activity (it appears under "Needs
 attention" at `/manage` as a *Website enquiry*), hands it to the CRM and emails
 the UK team when Resend is configured.
@@ -194,7 +194,7 @@ and the secret has to exist on the **CRM** project too:
 | `CRM_WEBHOOK_URL` | `https://pentax-crm.vercel.app/api/ingest/webhook` |
 | `WEBSITE_WEBHOOK_SECRET` | a long random value (`openssl rand -hex 32`). Set the **same value** as `WEBSITE_WEBHOOK_SECRET` on the **CRM** project: its `INGEST_WEBHOOK_SECRET` keeps working for Zapier, but Vercel never reveals a stored secret, so the two projects share a new one. The website also accepts the name `CRM_WEBHOOK_SECRET`. Redeploy both projects after adding it. |
 
-What is sent, per record ([`crmLeadPayload()`](lib/passport/service.js)):
+What is sent, per record ([`crmLeadPayload()`](api/_lib/passport/service.js)):
 
 | Website record | CRM lead source | What the CRM sees |
 |---|---|---|
@@ -223,11 +223,11 @@ Every new website lead (demonstration or quote request), passport support
 request, "needs a hand" check-in and colleague enquiry is emailed to the UK
 team, with the customer's address as Reply-To so a reply goes straight to
 them. The alert says whether the CRM created a lead or merged the enquiry into
-an existing one. The recipient defaults to `drpuyanheydari@gmail.com`
-(`DEFAULT_NOTIFY_TO` in [lib/passport/service.js](lib/passport/service.js));
-`PASSPORT_NOTIFY_TO` overrides it.
+an existing one. The recipient is `PASSPORT_NOTIFY_TO`, set in Vercel; no
+address is kept in the code ([api/_lib/passport/service.js](api/_lib/passport/service.js)),
+and without it no alert is sent.
 
-Sending goes through [lib/passport/mail.js](lib/passport/mail.js), which has two
+Sending goes through [api/_lib/passport/mail.js](api/_lib/passport/mail.js), which has two
 transports.
 
 **Resend (what production uses).** In Vercel, open the project → Integrations →

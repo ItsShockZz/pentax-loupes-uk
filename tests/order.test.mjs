@@ -5,7 +5,7 @@
 // (order.html) only explains how ordering works. The terms, the orders and
 // their pages live in the CRM, which this site's server reaches through
 // /api/order-status, /api/order-preview, /api/order and /api/order-paid
-// (lib/order.js), signing each POST with the shared CRM secret. Nothing here
+// (api/_lib/order.js), signing each POST with the shared CRM secret. Nothing here
 // reaches a real CRM: fetch is a stand-in.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -24,7 +24,7 @@ import {
   pickSign,
   previewOrder,
   signOrder,
-} from "../lib/order.js";
+} from "../api/_lib/order.js";
 
 const read = (file) => fs.readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
 

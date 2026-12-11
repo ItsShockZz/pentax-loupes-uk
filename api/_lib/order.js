@@ -14,7 +14,7 @@
  *                              client_ip, user_agent }: the signature
  *   POST /api/order-paid    -> CRM POST /api/order/paid     { token, client_ip }
  *
- * All signed as the booking page's are (lib/booking.js): HMAC-SHA256 over
+ * All signed as the booking page's are (api/_lib/booking.js): HMAC-SHA256 over
  * `<timestamp>.<body>` with the shared CRM secret, sent as X-Pentax-Timestamp
  * and X-Pentax-Signature. The token always travels in a body, never a URL.
  */

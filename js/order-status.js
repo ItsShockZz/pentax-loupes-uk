@@ -5,7 +5,7 @@
  * Staff prepare the order in the CRM (the loupes, the price, the 50% deposit
  * and the balance, the estimated delivery) and send this link. The page posts
  * the token to /api/order-status (this site's own endpoint, which asks the
- * CRM: lib/order.js), and the answer says which of two things to show:
+ * CRM: api/_lib/order.js), and the answer says which of two things to show:
  *
  * - stage "sign": the order to sign. The buyer gives their details; the CRM
  *   fills in the Terms and Conditions of Sale (14-day trial) with them

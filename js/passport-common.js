@@ -8,7 +8,7 @@
 (function () {
   "use strict";
 
-  // Mirrors lib/passport/options.js — tests/options.test.mjs keeps them in sync.
+  // Mirrors api/_lib/passport/options.js — tests/options.test.mjs keeps them in sync.
   const OPTIONS = {
     discipline: ["Dentistry", "Surgery", "Veterinary", "Other"],
     magnification: ["2.5", "3.0", "3.5", "4.0", "5.0"],

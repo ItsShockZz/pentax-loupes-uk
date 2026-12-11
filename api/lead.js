@@ -5,7 +5,7 @@
  *   POST { kind: "quote", requestKey, name, email, phone, practice?,
  *          configuration: { colour, magnification, lenses, light, use } }
  *
- * Every field is re-validated here (lib/passport/leads.js). The enquiry is
+ * Every field is re-validated here (api/_lib/passport/leads.js). The enquiry is
  * stored with the passport activity (visible at /manage), forwarded to the
  * CRM when CRM_WEBHOOK_URL is set, and emailed when Resend is configured.
  * Without storage the enquiry is still forwarded and emailed; if neither is
@@ -19,8 +19,8 @@ import {
   HttpError,
   readJsonBody,
   sendJson,
-} from "../lib/passport/http.js";
-import { createStore } from "../lib/passport/store.js";
+} from "./_lib/passport/http.js";
+import { createStore } from "./_lib/passport/store.js";
 import {
   baseUrl,
   buildActivity,
@@ -28,10 +28,11 @@ import {
   forwardToCrm,
   honeypot,
   notificationsConfigured,
+  notifyRecipient,
   notify,
   recordActivity,
-} from "../lib/passport/service.js";
-import { describeDetails, leadEntry, WEBSITE_PASSPORT } from "../lib/passport/leads.js";
+} from "./_lib/passport/service.js";
+import { describeDetails, leadEntry, WEBSITE_PASSPORT } from "./_lib/passport/leads.js";
 
 /** What this deployment can do with an enquiry — no values, just yes/no. */
 function configurationStatus() {
@@ -49,6 +50,8 @@ export default handler(async (req, res) => {
     return sendJson(res, 200, {
       ok: status.storage || status.crm === "configured" || status.email,
       ...status,
+      // Whether the alert recipient (PASSPORT_NOTIFY_TO) is set; never the address.
+      alerts_to: notifyRecipient() ? "set" : "missing",
       // Which commit this deployment was built from (set by Vercel), so a
       // "did it deploy?" question has a one-line answer.
       commit: (process.env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 7) || null,

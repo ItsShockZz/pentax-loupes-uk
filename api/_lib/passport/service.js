@@ -242,7 +242,7 @@ export function buildActivity(passport, entry) {
     postcode: entry.postcode || "",
     profession: entry.profession || "",
     details: entry.details && typeof entry.details === "object" ? entry.details : null,
-    // What the visitor agreed to by submitting (lib/passport/leads.js), or null.
+    // What the visitor agreed to by submitting (api/_lib/passport/leads.js), or null.
     consent: entry.consent || null,
     crm_status: "unconfigured",
     created_at: now,
@@ -471,19 +471,17 @@ export async function setActivityStatus(store, id, status) {
 }
 
 /* ---------------------------------------------------------------------- */
-/* Email alert to the UK team (lib/passport/mail.js). Never fails the       */
+/* Email alert to the UK team (api/_lib/passport/mail.js). Never fails the       */
 /* request: a mail problem is logged and the enquiry is still saved.        */
 /* ---------------------------------------------------------------------- */
 
-/** Where alerts go unless PASSPORT_NOTIFY_TO says otherwise (the UK team's inbox). */
-export const DEFAULT_NOTIFY_TO = "drpuyanheydari@gmail.com";
-
+/** Where alerts go: the UK team's inbox, set as PASSPORT_NOTIFY_TO in Vercel. No address is kept in the code. */
 export function notifyRecipient() {
-  return process.env.PASSPORT_NOTIFY_TO || DEFAULT_NOTIFY_TO;
+  return (process.env.PASSPORT_NOTIFY_TO || "").trim();
 }
 
 export function notificationsConfigured() {
-  return Boolean(smtpConfig() || process.env.RESEND_API_KEY);
+  return Boolean(notifyRecipient() && (smtpConfig() || process.env.RESEND_API_KEY));
 }
 
 export async function notify({ subject, lines, replyTo }) {

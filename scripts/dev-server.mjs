@@ -143,7 +143,8 @@ function buildRoutes(dir) {
     for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
       const full = path.join(current, entry.name);
       if (entry.isDirectory()) {
-        walk(full);
+        // As on Vercel: a folder starting with "_" or "." (api/_lib) holds shared code, not routes.
+        if (!/^[_.]/.test(entry.name)) walk(full);
         continue;
       }
       if (!/\.(js|mjs)$/.test(entry.name) || entry.name.startsWith("_")) continue;

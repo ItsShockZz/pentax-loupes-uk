@@ -5,7 +5,13 @@ serve.json
 README.md
 TODO.md
 SECURITY.md
-# Passport dev tooling and local data (api/ and lib/ ARE deployed)
+# Brochure build sources (the PDFs and pictures are still deployed)
+brochure/build.py
+brochure/brochure.html
+brochure/photos/README.txt
+# Passport dev tooling and local data. api/ IS deployed: the functions' shared
+# code lives in api/_lib/, which Vercel neither serves as files nor runs as
+# functions (a leading "_" keeps it out). Never put server code outside api/.
 scripts
 tests
 .data
