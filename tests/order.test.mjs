@@ -553,7 +553,7 @@ test("the order page confirms a return notice withdrawn while the trial is pause
 });
 
 test("the order page loads the round-6 script", () => {
-  assert.ok(read("order-status.html").includes("/js/order-status.js?v=20261211f"));
+  assert.ok(read("order-status.html").includes("/js/order-status.js?v=20261211g"));
 });
 
 test("a consumer's label (state 7) gives their final return day and a value claim, never the balance or 7.1(c)", () => {
@@ -584,4 +584,10 @@ test("state 1 says \"Next: we email you the deposit invoice\" only until it has 
   assert.ok(branch.indexOf('"Deposit invoice sent: "') < branch.indexOf('"Next: we email you the deposit invoice.'));
   assert.ok(branch.includes(': el("p", { className: "od-next", text: "Next: we email you the deposit invoice.'));
   assert.equal(js.split("Next: we email you the deposit invoice.").length - 1, 1);
+});
+
+test("the order page's badge: \"Kept\" for a keep day by another route, \"Keeping the loupes\" for a withdrawn notice", () => {
+  const js = read("js/order-status.js");
+  assert.ok(js.includes('if (!v.value_claim && v.state === 10 && v.keep_day) label = "Kept";'));
+  assert.ok(js.includes('if ((v.state === 6 || v.state === 7) && v.notice_withdrawn_date) label = "Keeping the loupes";'));
 });

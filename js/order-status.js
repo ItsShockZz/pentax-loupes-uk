@@ -1074,6 +1074,10 @@
     var v = state.view;
     live = el("p", { className: "od-live", "aria-live": "polite" });
     var label = v.value_claim ? VALUE_CLAIM_LABELS[v.state] || STATE_LABELS[v.state] : STATE_LABELS[v.state];
+    // Kept by another route than the trial ending (7.1(b) to (e)): the trial may not have ended yet.
+    if (!v.value_claim && v.state === 10 && v.keep_day) label = "Kept";
+    // A return notice withdrawn while the trial was paused: never "Return notice received" or "Return label sent".
+    if ((v.state === 6 || v.state === 7) && v.notice_withdrawn_date) label = "Keeping the loupes";
     setHeading(v.state === 1 ? "Thank you. Your order is in." : "Order " + v.reference, "");
     document.title = "Order " + v.reference + " | PENTAX Loupes UK";
     root.replaceChildren(
