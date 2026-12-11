@@ -13,6 +13,7 @@ import fs from "node:fs";
 import { createHmac } from "node:crypto";
 import { Readable } from "node:stream";
 import vm from "node:vm";
+import { PRIVATE_RE } from "./private-terms.mjs";
 import {
   DETAIL_FIELDS,
   SIGN_FIELDS,
@@ -607,5 +608,5 @@ test("round 9: returns go to support@ only, more days can be asked for, and the 
   assert.match(returns, /<strong>If you don&rsquo;t want them,<\/strong> email <a href="mailto:support@smoothoptics\.com">support@smoothoptics\.com<\/a>, or reply to one of our emails, before the trial ends\./);
   assert.match(returns, /<strong>Need a few more days to decide\?<\/strong>/);
   assert.ok(!returns.includes("mailto:hello@smoothoptics.com\">hello@smoothoptics.com</a> or"));
-  assert.ok(!/heydari|abbeyfields/i.test(read("privacy.html")));
+  assert.doesNotMatch(read("privacy.html"), PRIVATE_RE);
 });

@@ -159,8 +159,8 @@ Go live, once:
    `KV_REST_API_TOKEN`.
 2. **Settings → Environment Variables** → add `PASSPORT_ADMIN_KEY` (a long
    random string; it is the only thing protecting `/manage`).
-3. Optional email alerts for new requests: `RESEND_API_KEY` and
-   `PASSPORT_NOTIFY_TO` (see `.env.example`).
+3. Optional email alerts for new requests: `PASSPORT_NOTIFY_TO` plus a mail
+   transport, `RESEND_API_KEY` or the `SMTP_*` variables (see `.env.example`).
 4. Redeploy, open `https://<your-domain>/manage`, issue a passport, print the
    card.
 
@@ -171,7 +171,8 @@ quote request POST to `/api/lead` ([api/lead.js](api/lead.js)), which
 re-validates every field ([api/_lib/passport/leads.js](api/_lib/passport/leads.js)),
 stores the enquiry alongside the passport activity (it appears under "Needs
 attention" at `/manage` as a *Website enquiry*), hands it to the CRM and emails
-the UK team when Resend is configured.
+the UK team when email alerts are set up (below; they are off in production
+today).
 
 ### The CRM link
 
@@ -227,10 +228,16 @@ an existing one. The recipient is `PASSPORT_NOTIFY_TO`, set in Vercel; no
 address is kept in the code ([api/_lib/passport/service.js](api/_lib/passport/service.js)),
 and without it no alert is sent.
 
+**Email alerts are off in production today.** `PASSPORT_NOTIFY_TO` is set, but
+no mail transport is: neither `RESEND_API_KEY` nor `SMTP_PASSWORD` is in the
+website's Vercel project, so `/api/lead` shows `"email": false` and no alert
+is sent. Leads still reach the CRM. Alerts need `PASSPORT_NOTIFY_TO` plus one
+of the two transports below, then a redeploy.
+
 Sending goes through [api/_lib/passport/mail.js](api/_lib/passport/mail.js), which has two
 transports.
 
-**Resend (what production uses).** In Vercel, open the project → Integrations →
+**Resend.** In Vercel, open the project → Integrations →
 Marketplace → Resend → Install, choose the Free plan and connect it to this
 project. The add-on creates a Resend account under the Vercel login and adds
 `RESEND_API_KEY` to the project by itself; redeploy once and alerts flow.
@@ -250,7 +257,7 @@ copy the 16 characters. Then add to the website's Vercel project:
 |---|---|
 | `SMTP_HOST` | `smtp.gmail.com` |
 | `SMTP_PORT` | `465` |
-| `SMTP_USER` | `drpuyanheydari@gmail.com` |
+| `SMTP_USER` | `alerts@example.com` (the Gmail address that sends) |
 | `SMTP_PASSWORD` | the 16-character app password (spaces are ignored) |
 
 The SMTP client is written against `node:tls` so the site keeps its
@@ -268,6 +275,6 @@ arrive in the inbox.
 
 `ItsShockZz/pentax-loupes-uk` is the live repository: Vercel deploys every push
 to `main` automatically, and commits are made under the ItsShockZz identity so
-that Vercel treats them as the project owner's. `parhamheydari/pentax-loupes-uk`
-is the original, now a spare copy; nothing deploys from it. Which commit is
+that Vercel treats them as the project owner's. The repository it was first
+made in, under another GitHub account, is a spare copy; nothing deploys from it. Which commit is
 live is visible at `/api/lead` (the `commit` field).

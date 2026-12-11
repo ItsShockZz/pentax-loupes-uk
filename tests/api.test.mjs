@@ -64,7 +64,7 @@ const validPassport = {
   working_distance: "45",
   pupillary_distance: "64",
   fitted_at: "2026-09-04",
-  fitted_by: "Puyan",
+  fitted_by: "Dr Example",
   reference: "",
   notes: "Prefers afternoon calls",
 };

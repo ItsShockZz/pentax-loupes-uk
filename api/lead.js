@@ -7,7 +7,9 @@
  *
  * Every field is re-validated here (api/_lib/passport/leads.js). The enquiry is
  * stored with the passport activity (visible at /manage), forwarded to the
- * CRM when CRM_WEBHOOK_URL is set, and emailed when Resend is configured.
+ * CRM when CRM_WEBHOOK_URL is set, and emailed when alerts are set up:
+ * PASSPORT_NOTIFY_TO (the recipient) plus a mail transport, RESEND_API_KEY or
+ * the SMTP_* variables.
  * Without storage the enquiry is still forwarded and emailed; if neither is
  * possible the browser gets a 503 and offers an email link instead.
  */
@@ -58,7 +60,7 @@ export default handler(async (req, res) => {
       hint:
         status.storage || status.crm === "configured" || status.email
           ? undefined
-          : "Set CRM_WEBHOOK_URL + CRM_WEBHOOK_SECRET, or the SMTP_* variables, or connect Upstash Redis, then redeploy.",
+          : "Set CRM_WEBHOOK_URL + CRM_WEBHOOK_SECRET, or email alerts (PASSPORT_NOTIFY_TO plus SMTP_* or RESEND_API_KEY), or connect Upstash Redis, then redeploy.",
     });
   }
   assertMethod(req, "POST");

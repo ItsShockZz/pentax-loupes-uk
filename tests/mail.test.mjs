@@ -65,25 +65,25 @@ test("sends a message through SMTP with PLAIN auth, correct envelope and dot-stu
   const { server, port, sessions } = await fakeSmtpServer();
   servers.push(server);
   const message = buildMessage({
-    from: "PENTAX Loupes UK <puyan@pentaxloupes.com>",
-    to: "drpuyanheydari@example.com",
+    from: "PENTAX Loupes UK <sender@example.com>",
+    to: "alerts@example.com",
     subject: "New lead: Demonstration request — Dr Priya Shah",
     text: "A new lead has been submitted.\n.starts with a dot\nMagnification: 3.5×",
   });
   await smtpSend(
-    { host: "127.0.0.1", port, secure: false, allowInsecure: true, user: "puyan@pentaxloupes.com", password: "pa ss", ehlo: "pentaxloupes.co.uk", timeoutMs: 5000 },
-    { from: "PENTAX Loupes UK <puyan@pentaxloupes.com>", to: "drpuyanheydari@example.com", message },
+    { host: "127.0.0.1", port, secure: false, allowInsecure: true, user: "sender@example.com", password: "pa ss", ehlo: "pentaxloupes.co.uk", timeoutMs: 5000 },
+    { from: "PENTAX Loupes UK <sender@example.com>", to: "alerts@example.com", message },
   );
   const [session] = sessions;
   assert.equal(session.commands[0], "EHLO pentaxloupes.co.uk");
   const auth = session.commands.find((c) => c.startsWith("AUTH PLAIN "));
-  assert.equal(Buffer.from(auth.slice("AUTH PLAIN ".length), "base64").toString("utf8"), "\0puyan@pentaxloupes.com\0pa ss");
-  assert.ok(session.commands.includes("MAIL FROM:<puyan@pentaxloupes.com>"));
-  assert.ok(session.commands.includes("RCPT TO:<drpuyanheydari@example.com>"));
+  assert.equal(Buffer.from(auth.slice("AUTH PLAIN ".length), "base64").toString("utf8"), "\0sender@example.com\0pa ss");
+  assert.ok(session.commands.includes("MAIL FROM:<sender@example.com>"));
+  assert.ok(session.commands.includes("RCPT TO:<alerts@example.com>"));
   assert.ok(session.commands.includes("DATA"));
   assert.equal(session.commands[session.commands.length - 1], "QUIT");
-  assert.match(session.data, /^From: "PENTAX Loupes UK" <puyan@pentaxloupes.com>\r\n/);
-  assert.match(session.data, /\r\nTo: drpuyanheydari@example.com\r\n/);
+  assert.match(session.data, /^From: "PENTAX Loupes UK" <sender@example.com>\r\n/);
+  assert.match(session.data, /\r\nTo: alerts@example.com\r\n/);
   assert.match(session.data, /\r\nSubject: =\?UTF-8\?B\?[A-Za-z0-9+/=]+\?=\r\n/, "non-ASCII subject is RFC 2047 encoded");
   assert.match(session.data, /\r\nContent-Transfer-Encoding: base64\r\n/);
   assert.equal(decodeBody(session.data), "A new lead has been submitted.\n.starts with a dot\nMagnification: 3.5×");
@@ -130,7 +130,7 @@ test("refuses to send a password over a plain connection unless explicitly allow
 test("message helpers", () => {
   assert.equal(encodeHeaderText("Plain subject"), "Plain subject");
   assert.equal(encodeHeaderText("Demo — 3.5×"), `=?UTF-8?B?${Buffer.from("Demo — 3.5×", "utf8").toString("base64")}?=`);
-  assert.equal(addressOf("PENTAX Loupes UK <puyan@pentaxloupes.com>"), "puyan@pentaxloupes.com");
+  assert.equal(addressOf("PENTAX Loupes UK <sender@example.com>"), "sender@example.com");
   assert.equal(addressOf(" a@b.co "), "a@b.co");
   assert.equal(encodeAddress("a@b.co"), "a@b.co");
   assert.equal(encodeAddress("Dr Priya Shah <p@example.com>"), '"Dr Priya Shah" <p@example.com>');
@@ -139,7 +139,7 @@ test("message helpers", () => {
 
 test("SMTP configuration comes from the environment with sensible defaults", () => {
   assert.equal(smtpConfig({}), null);
-  const cfg = smtpConfig({ SMTP_HOST: "ssl0.ovh.net", SMTP_USER: "puyan@pentaxloupes.com", SMTP_PASSWORD: "x" });
+  const cfg = smtpConfig({ SMTP_HOST: "ssl0.ovh.net", SMTP_USER: "sender@example.com", SMTP_PASSWORD: "x" });
   assert.equal(cfg.port, 465);
   assert.equal(cfg.secure, true);
   assert.equal(cfg.allowInsecure, false);
@@ -197,9 +197,9 @@ test("notify() delivers a new-lead alert through SMTP when configured", async ()
     SMTP_PORT: String(port),
     SMTP_SECURE: "false",
     SMTP_INSECURE: "1",
-    SMTP_USER: "puyan@pentaxloupes.com",
+    SMTP_USER: "sender@example.com",
     SMTP_PASSWORD: "pw",
-    PASSPORT_NOTIFY_TO: "drpuyanheydari@example.com",
+    PASSPORT_NOTIFY_TO: "alerts@example.com",
   });
   delete process.env.PASSPORT_NOTIFY_FROM;
   try {
@@ -208,7 +208,7 @@ test("notify() delivers a new-lead alert through SMTP when configured", async ()
     const ok = await notify({ subject: "New lead: Quote request — Mr Tom Okafor", lines: ["A new quote request has been submitted.", "Name: Mr Tom Okafor"], replyTo: "tom@example.com" });
     assert.equal(ok, true);
     const [session] = sessions;
-    assert.ok(session.commands.includes("RCPT TO:<drpuyanheydari@example.com>"));
+    assert.ok(session.commands.includes("RCPT TO:<alerts@example.com>"));
     assert.match(session.data, /\r\nReply-To: tom@example.com\r\n/);
     assert.match(decodeBody(session.data), /Name: Mr Tom Okafor/);
   } finally {
