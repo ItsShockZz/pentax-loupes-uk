@@ -170,7 +170,7 @@ test("the details asked for are the order summary's, with the CEO's labels, and 
     '"Delivery address (UK)"',
   ]) assert.ok(js.includes(text), text);
   // No buyer type, company, register, billing address or light (changes 5, 7, 8, 10).
-  assert.doesNotMatch(js, /register|billing|company_number|light_interest|led_light|guarantee|title: valueOf/);
+  assert.doesNotMatch(js, /\bregister(_|\b)|billing|company_number|light_interest|led_light|guarantee|title: valueOf/);
   // The radio buttons start unchosen: none is checked when drawn.
   assert.doesNotMatch(js, /type: "radio"[^}]*checked: true/);
 });
@@ -242,7 +242,50 @@ test("the order page shows states 1, 2, 3 and 13 in the CEO's words, with Copy b
   assert.match(js, /SUPPORT_EMAIL = "support@smoothoptics\.com"/);
   // No phone number and no "call us" anywhere on the page (D14).
   assert.doesNotMatch(js + read("order-status.html"), /call us|\+44|\b0\d{3,4}\s?\d{3}\s?\d{3,4}\b/i);
-  assert.doesNotMatch(js, /interest/i);
+  // The only mention of interest is state 11's "We don't claim interest." (status.md).
+  assert.doesNotMatch(js.replace("We don't claim interest.", ""), /interest/i);
+});
+
+test("the order page draws states 4 to 12 in status.md's words", () => {
+  const js = read("js/order-status.js");
+  for (const [n, label] of [
+    [4, "On the way"], [5, "In your trial"], [6, "Return notice received"], [7, "Return label sent"], [8, "Return received"],
+    [9, "Returned and refunded"], [10, "Trial ended"], [11, "Payment overdue"], [12, "Paid in full"],
+  ]) assert.match(js, new RegExp(`${n}: "${label}"`), `state ${n}`);
+  for (const text of [
+    "Your loupes are on their way. Track them: ",
+    "Someone aged 18 or over must sign for them (reception staff count).",
+    "Your trial ends at midnight (UK time) at the end of ",
+    "If the delivery date looks wrong, tell us within 2 working days of our delivery email.",
+    "Keeping them? Do nothing. The balance of ",
+    "saying you're returning them. Please include your order reference, ",
+    "Not sure? Send a return notice to be safe. If you then decide to keep them, email us before you post them.",
+    "A fault? Email us with photos before your trial ends. Your trial pauses while we look into it.",
+    "Your trial is paused while we deal with the fault you reported on ",
+    "We received your return notice, sent on ",
+    "We'll email you a prepaid return label within 2 working days.",
+    "We emailed your prepaid label on ",
+    "If you are a consumer, you have until at least 14 days after the day you told us you were cancelling.",
+    "Use only our label, and don't send the loupes to our registered office.",
+    "(clauses 7.1(c), 8.4 and 14.2(b) of your terms)",
+    "We'll check them and email you the result within 5 working days.",
+    "If we need to make a deduction, we'll email you our photos and the costs first.",
+    "Thank you for trying PENTAX loupes.",
+    "If you sent us a return notice before then, you don't need to do anything: we'll update this page within 1 working day.",
+    "We email you the balance invoice by the end of the next working day.",
+    "Pay to the same account, with the same reference, ",
+    "Thank you. We'll email you when the payment reaches us.",
+    "and we haven't received it yet.",
+    "Clause 11 of your terms explains what happens if a payment stays unpaid.",
+    "Paid in full. Thank you: the loupes are yours.",
+    "please don't post anything until we reply.",
+  ]) assert.ok(js.includes(text), text);
+  // Links the CRM gives (tracking, the return label) open only if https, apart from this page.
+  assert.match(js, /\/\^https:\\\/\\\/\//);
+  assert.match(js, /rel: "noopener noreferrer"/);
+  // The balance is paid the same way as the deposit, with "I've paid" until it is pressed.
+  assert.match(js, /payBlock\(v, v\.state === 11 \? v\.amount_due : balance\)/);
+  assert.match(js, /if \(v\.balance_marked_paid\)/);
 });
 
 test("every page loads the same version of main.css", () => {

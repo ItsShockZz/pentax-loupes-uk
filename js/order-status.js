@@ -692,8 +692,19 @@
 
   /* ---- the signed order's page ------------------------------------------ */
 
-  /** The states this page shows in full (status.md); the rest follow when the CRM records them. */
-  var STATE_LABELS = { 1: "Order received", 2: "You've told us you've paid", 3: "Deposit received", 13: "Cancelled" };
+  /** The page's states (status.md), as the CRM works them out from the order. */
+  var STATE_LABELS = {
+    1: "Order received", 2: "You've told us you've paid", 3: "Deposit received", 4: "On the way", 5: "In your trial",
+    6: "Return notice received", 7: "Return label sent", 8: "Return received", 9: "Returned and refunded",
+    10: "Trial ended", 11: "Payment overdue", 12: "Paid in full", 13: "Cancelled",
+  };
+  var HELLO_EMAIL = "hello@smoothoptics.com";
+
+  /** A link the CRM gave (the courier's tracking, our return label): https only, opened apart from this page. */
+  function outLink(url, text) {
+    var safe = typeof url === "string" && /^https:\/\//.test(url);
+    return safe ? el("a", { className: "bk-link", href: url, target: "_blank", rel: "noopener noreferrer", text: text }) : el("span", { text: "(link to follow by email)" });
+  }
 
   var live = null;
 
@@ -746,7 +757,7 @@
     return el("dl", { className: "od-list" }, rows);
   }
 
-  function paidPart(v) {
+  function paidPart() {
     return el("div", { className: "od-paid" }, [
       el("button", {
         type: "button", id: "os-paid-button", className: "btn btn-primary bk-submit",
@@ -763,7 +774,6 @@
 
   function state1(v) {
     var a = v.amounts || {};
-    var p = v.payment;
     var terms = v.terms || {};
     var parts = [
       el("p", { className: "od-reference" }, ["Order reference: ", el("strong", { text: String(v.reference) })]),
@@ -779,7 +789,15 @@
         ? el("p", { className: "bk-body od-invoice-sent", text: "Deposit invoice sent: " + v.deposit_invoice_date + ". Please pay by: " + v.deposit_due_date + "." })
         : null,
     ];
-    var pay = p
+    return parts.concat([payBlock(v, v.amounts ? a.deposit : null), paidPart(), el("p", { className: "bk-body" }, [
+      "You can cancel free of charge at any time before we send your loupes. Just email ", mailLink(SUPPORT_EMAIL), ".",
+    ])]);
+  }
+
+  /** The account to pay, as signed, with Copy buttons (state 1, and the balance in states 10 and 11). */
+  function payBlock(v, amount) {
+    var p = v.payment;
+    return p
       ? el("section", { className: "od-pay", "aria-labelledby": "os-pay-title" }, [
           el("h3", { id: "os-pay-title", className: "od-pay__title", text: "Pay by UK bank transfer:" }),
           el("dl", { className: "od-list od-pay__list" }, []
@@ -787,16 +805,84 @@
             .concat(payRow("Sort code", String(p.sort_code), String(p.sort_code).replace(/\D/g, ""), "Sort code"))
             .concat(payRow("Account number", String(p.account_number), String(p.account_number), "Account number"))
             .concat(payRow("Payment reference", String(p.reference), String(p.reference), "Payment reference"))
-            .concat(v.amounts ? payRow("Amount", gbp(a.deposit), null) : [])),
+            .concat(amount !== null && amount !== undefined ? payRow("Amount", gbp(amount), null) : [])),
           el("p", { className: "bk-body" }, [
             "Type the account name exactly as shown. Our bank details will not change during your order. If anyone sends you different details, even if the message seems to come from us, don't pay: start a new email to ",
             mailLink(SUPPORT_EMAIL), ".",
           ]),
         ])
       : null;
-    return parts.concat([pay, paidPart(v), el("p", { className: "bk-body" }, [
-      "You can cancel free of charge at any time before we send your loupes. Just email ", mailLink(SUPPORT_EMAIL), ".",
-    ])]);
+  }
+
+  function p(text) {
+    return el("p", { className: "bk-body", text: text });
+  }
+
+  function returnNoticeLine(prefix, ref) {
+    return el("p", { className: "bk-body" }, [
+      prefix + "Before your trial ends, email ", mailLink(HELLO_EMAIL), " or ", mailLink(SUPPORT_EMAIL),
+      ", or reply to one of our emails, saying you're returning them. Please include your order reference, " + ref + ". We confirm within 1 working day. If you don't hear from us, check your spam folder and email us again.",
+    ]);
+  }
+  function state5(v) {
+    if (v.trial_paused) {
+      return [
+        el("p", { className: "od-next", text: "Delivered on " + v.delivery_day + "." }),
+        p("Your trial is paused while we deal with the fault you reported on " + v.pause_start_date + ". We'll email you your new end date."),
+        orderFacts(v),
+      ];
+    }
+    return [
+      el("p", { className: "od-next", text: "Delivered on " + v.delivery_day + ". Your trial ends at midnight (UK time) at the end of " + v.trial_end_date + "." }),
+      p("If the delivery date looks wrong, tell us within 2 working days of our delivery email."),
+      p("Keeping them? Do nothing. The balance of " + gbp(v.amounts ? v.amounts.balance : 0) + " will be due on " + v.balance_due_date + "."),
+      returnNoticeLine("Returning them? ", String(v.reference)),
+      p("Not sure? Send a return notice to be safe. If you then decide to keep them, email us before you post them."),
+      p("A fault? Email us with photos before your trial ends. Your trial pauses while we look into it."),
+      orderFacts(v),
+    ];
+  }
+
+  function state7(v) {
+    return [
+      el("p", { className: "od-next", text: "We emailed your prepaid label on " + v.label_sent_date + ". Please hand the parcel to the courier by " + v.post_by_date + " and keep your proof of posting. If you are a consumer, you have until at least 14 days after the day you told us you were cancelling." }),
+      el("p", { className: "bk-body" }, ["Your label: ", outLink(v.label_link, "Download"), ". If our email hasn't reached you, use this link, or tell us and we'll send it again once."]),
+      p("Before you post: clean the loupes as the care instructions say; put everything back in the case; pack it in a sturdy, padded box (never a bag or envelope); photograph each lens and prism, the frame and hinges, every item and the sealed box. Use only our label, and don't send the loupes to our registered office."),
+      el("p", { className: "bk-body" }, [
+        el("strong", { text: "Important: " }),
+        "if you haven't handed the loupes to the courier by the end of " + v.final_return_day + ", you'll owe the balance of " + gbp(v.amounts ? v.amounts.balance : 0)
+          + ". If you are a consumer who has cancelled, we may instead claim the loupes' value, up to that amount (clauses 7.1(c), 8.4 and 14.2(b) of your terms).",
+      ]),
+      orderFacts(v),
+    ];
+  }
+
+  /** States 10 and 11: the balance, and "I've paid" until it is pressed. */
+  function balanceState(v) {
+    var balance = v.amounts ? v.amounts.balance : null;
+    var lead;
+    if (v.state === 11) {
+      lead = [
+        el("p", { className: "od-next", text: "Your payment of " + gbp(v.amount_due) + " was due on " + v.due_date + " and we haven't received it yet." }),
+        p("If you've paid, press \"I've paid\". If not, please pay today, or reply to our email if something is wrong. We don't claim interest. Clause 11 of your terms explains what happens if a payment stays unpaid."),
+      ];
+    } else if (v.keep_day) {
+      lead = [el("p", { className: "od-next", text: "Your keep day was " + v.keep_day + " (clause " + v.keep_route + " of your terms). The loupes are yours, and the balance of " + gbp(balance) + " is due on " + v.balance_due_date + "." })];
+    } else {
+      lead = [
+        el("p", { className: "od-next", text: "Your trial ended at midnight (UK time) at the end of " + v.trial_end_date + "." }),
+        p("If you sent us a return notice before then, you don't need to do anything: we'll update this page within 1 working day. Otherwise, the loupes are yours, and the balance of " + gbp(balance) + " is due on " + v.balance_due_date + ". We email you the balance invoice by the end of the next working day."),
+      ];
+    }
+    if (v.balance_marked_paid) {
+      return lead.concat([el("p", { id: "os-paid-message", className: "od-next", tabindex: "-1", text: "Thank you. We'll email you when the payment reaches us." }), orderFacts(v)]);
+    }
+    return lead.concat([
+      p("Pay to the same account, with the same reference, " + String(v.reference) + ", then press \"I've paid\"."),
+      payBlock(v, v.state === 11 ? v.amount_due : balance),
+      paidPart(),
+      orderFacts(v),
+    ]);
   }
 
   function stateBody(v) {
@@ -822,6 +908,44 @@
             className: "bk-body",
             text: "Estimated delivery: " + v.estimated_delivery + ". This is an estimate, and we'll tell you if it changes. You can still cancel free of charge until we send your loupes. Away when they're due? Email us and we'll hold them until you're back.",
           }),
+          orderFacts(v),
+        ];
+      case 4:
+        return [
+          el("p", { className: "od-next" }, ["Your loupes are on their way. Track them: ", outLink(v.tracking_link, "tracking")]),
+          p("Someone aged 18 or over must sign for them (reception staff count). Your 14-day trial starts on the day they're delivered, and we'll email you the date it ends by the end of the next working day. Please check the parcel within 2 working days and email us photos if anything is missing or damaged. If the tracking says delivered but you don't have them, tell us within 2 working days of our delivery email."),
+          orderFacts(v),
+        ];
+      case 5:
+        return state5(v);
+      case 6:
+        return [
+          el("p", { className: "od-next", text: "We received your return notice, sent on " + v.return_notice_at + ", and confirmed it by email. We'll email you a prepaid return label within 2 working days." }),
+          orderFacts(v),
+        ];
+      case 7:
+        return state7(v);
+      case 8:
+        return [
+          el("p", { className: "od-next", text: "Your loupes reached us on " + v.received_date + ". We'll check them and email you the result within 5 working days." }),
+          p("Your refund goes to the account your deposit came from by " + v.refund_by_date + ". If we need to make a deduction, we'll email you our photos and the costs first."),
+          orderFacts(v),
+        ];
+      case 9:
+        return [
+          el("p", { className: "od-next", text: "We sent your refund of " + gbp(v.refund_amount) + " on " + v.refund_date + " to the account your deposit came from. Thank you for trying PENTAX loupes." }),
+          orderFacts(v),
+        ];
+      case 10:
+      case 11:
+        return balanceState(v);
+      case 12:
+        return [
+          el("p", { className: "od-next", text: "Paid in full. Thank you: the loupes are yours." }),
+          el("p", { className: "bk-body" }, [
+            "Your 1-year Smooth Optics warranty ends on " + v.warranty_end_date + ". For a warranty claim, email ", mailLink(SUPPORT_EMAIL),
+            " with your order reference, a description of the fault and photos, and please don't post anything until we reply.",
+          ]),
           orderFacts(v),
         ];
       case 13:
