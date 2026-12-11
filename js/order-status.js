@@ -698,6 +698,8 @@
     6: "Return notice received", 7: "Return label sent", 8: "Return received", 9: "Returned and refunded",
     10: "Trial ended", 11: "Payment overdue", 12: "Paid in full", 13: "Cancelled",
   };
+  /** A consumer who cancelled and did not send the loupes back (clause 14.2(b)): never "kept" or "balance". */
+  var VALUE_CLAIM_LABELS = { 10: "Loupes not returned", 11: "Payment overdue", 12: "Paid" };
   var HELLO_EMAIL = "hello@smoothoptics.com";
 
   /** A link the CRM gave (the courier's tracking, our return label): https only, opened apart from this page. */
@@ -832,15 +834,30 @@
         orderFacts(v),
       ];
     }
-    return [
+    var parts = [
       el("p", { className: "od-next", text: "Delivered on " + v.delivery_day + ". Your trial ends at midnight (UK time) at the end of " + v.trial_end_date + "." }),
       p("If the delivery date looks wrong, tell us within 2 working days of our delivery email."),
-      p("Keeping them? Do nothing. The balance of " + gbp(v.amounts ? v.amounts.balance : 0) + " will be due on " + v.balance_due_date + "."),
+      v.balance_received_date
+        ? p("Your balance reached us on " + v.balance_received_date + ". Thank you. Paying early doesn't end your trial: if you return the loupes, we refund everything you paid.")
+        : p("Keeping them? Do nothing. The balance of " + gbp(v.amounts ? v.amounts.balance : 0) + " will be due on " + v.balance_due_date + "."),
       returnNoticeLine("Returning them? ", String(v.reference)),
       p("Not sure? Send a return notice to be safe. If you then decide to keep them, email us before you post them."),
       p("A fault? Email us with photos before your trial ends. Your trial pauses while we look into it."),
-      orderFacts(v),
     ];
+    // From Reminder 1, which invites paying early (clause 7.2): the account and "I've paid".
+    if (v.balance_payable && !v.balance_received_date) {
+      if (v.balance_marked_paid) {
+        parts.push(el("p", { id: "os-paid-message", className: "od-next", tabindex: "-1", text: "Thank you. We'll email you when your balance reaches us. Paying early doesn't end your trial." }));
+      } else {
+        parts.push(
+          p("Paying the balance now? You may, and it doesn't end your trial. Pay to the same account, with the same reference, " + String(v.reference) + ", then press \"I've paid\"."),
+          payBlock(v, v.amounts ? v.amounts.balance : null),
+          paidPart()
+        );
+      }
+    }
+    parts.push(orderFacts(v));
+    return parts;
   }
 
   function state7(v) {
@@ -857,17 +874,28 @@
     ];
   }
 
-  /** States 10 and 11: the balance, and "I've paid" until it is pressed. */
+  /** States 10 and 11: the balance (or a consumer's value claim), and "I've paid" until it is pressed. */
   function balanceState(v) {
     var balance = v.amounts ? v.amounts.balance : null;
+    var due = v.amount_due !== null && v.amount_due !== undefined ? v.amount_due : balance;
     var lead;
-    if (v.state === 11) {
+    if (v.value_claim && v.state === 10) {
+      lead = [
+        el("p", {
+          className: "od-next",
+          text: "You cancelled your order, but the loupes were not handed to the courier by the end of your final return day, " + v.final_return_day
+            + ". Under clause 14.2(b) of your terms, we are claiming their value, " + gbp(v.goods_value) + ". We keep your deposit"
+            + (v.amounts ? " of " + gbp(v.amounts.deposit) : "") + " towards it, so " + gbp(due) + " is due on " + v.due_date + ".",
+        }),
+        p("If the loupes reach us before we start a court claim, we drop this claim and deal with them under clause 9 of your terms. If you think their value was lower, or that you did hand them to the courier in time, reply to our email."),
+      ];
+    } else if (v.state === 11) {
       lead = [
         el("p", { className: "od-next", text: "Your payment of " + gbp(v.amount_due) + " was due on " + v.due_date + " and we haven't received it yet." }),
         p("If you've paid, press \"I've paid\". If not, please pay today, or reply to our email if something is wrong. We don't claim interest. Clause 11 of your terms explains what happens if a payment stays unpaid."),
       ];
     } else if (v.keep_day) {
-      lead = [el("p", { className: "od-next", text: "Your keep day was " + v.keep_day + " (clause " + v.keep_route + " of your terms). The loupes are yours, and the balance of " + gbp(balance) + " is due on " + v.balance_due_date + "." })];
+      lead = [el("p", { className: "od-next", text: "Your keep day is " + v.keep_day + " (clause " + v.keep_route + " of your terms). At the end of that day the loupes are yours, and the balance of " + gbp(balance) + " is due on " + v.balance_due_date + "." })];
     } else {
       lead = [
         el("p", { className: "od-next", text: "Your trial ended at midnight (UK time) at the end of " + v.trial_end_date + "." }),
@@ -879,7 +907,7 @@
     }
     return lead.concat([
       p("Pay to the same account, with the same reference, " + String(v.reference) + ", then press \"I've paid\"."),
-      payBlock(v, v.state === 11 ? v.amount_due : balance),
+      payBlock(v, due),
       paidPart(),
       orderFacts(v),
     ]);
@@ -940,6 +968,12 @@
       case 11:
         return balanceState(v);
       case 12:
+        if (v.value_claim) {
+          return [
+            el("p", { className: "od-next", text: "Your payment reached us. Thank you: that settles our claim for the value of the loupes (clause 14.2(b) of your terms), and nothing more is owed on this order." }),
+            orderFacts(v),
+          ];
+        }
         return [
           el("p", { className: "od-next", text: "Paid in full. Thank you: the loupes are yours." }),
           el("p", { className: "bk-body" }, [
@@ -965,7 +999,7 @@
   function renderStatus() {
     var v = state.view;
     live = el("p", { className: "od-live", "aria-live": "polite" });
-    var label = STATE_LABELS[v.state];
+    var label = v.value_claim ? VALUE_CLAIM_LABELS[v.state] || STATE_LABELS[v.state] : STATE_LABELS[v.state];
     setHeading(v.state === 1 ? "Thank you. Your order is in." : "Order " + v.reference, "");
     document.title = "Order " + v.reference + " | PENTAX Loupes UK";
     root.replaceChildren(

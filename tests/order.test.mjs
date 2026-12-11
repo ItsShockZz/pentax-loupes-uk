@@ -284,8 +284,28 @@ test("the order page draws states 4 to 12 in status.md's words", () => {
   assert.match(js, /\/\^https:\\\/\\\/\//);
   assert.match(js, /rel: "noopener noreferrer"/);
   // The balance is paid the same way as the deposit, with "I've paid" until it is pressed.
-  assert.match(js, /payBlock\(v, v\.state === 11 \? v\.amount_due : balance\)/);
+  assert.match(js, /payBlock\(v, due\)/);
   assert.match(js, /if \(v\.balance_marked_paid\)/);
+});
+
+test("the order page words a consumer's value claim (clause 14.2(b)) as a claim, never as a keep day or a balance", () => {
+  const js = read("js/order-status.js");
+  assert.match(js, /VALUE_CLAIM_LABELS = \{ 10: "Loupes not returned", 11: "Payment overdue", 12: "Paid" \}/);
+  const start = js.indexOf("if (v.value_claim && v.state === 10)");
+  assert.ok(start > 0);
+  const claim = js.slice(start, js.indexOf("} else if (v.state === 11)", start));
+  assert.ok(claim.includes("Under clause 14.2(b) of your terms, we are claiming their value"));
+  assert.ok(claim.includes("we drop this claim and deal with them under clause 9"));
+  assert.doesNotMatch(claim, /balance|keep day|loupes are yours/i);
+  const paid = js.slice(js.indexOf("if (v.value_claim) {"), js.indexOf("Paid in full. Thank you: the loupes are yours."));
+  assert.ok(paid.includes("settles our claim for the value of the loupes (clause 14.2(b) of your terms)"));
+  assert.doesNotMatch(paid, /warranty|loupes are yours/i);
+  // The keep day may be today or later (routes (b) and (e) in the trial): never "was".
+  assert.ok(js.includes("Your keep day is "));
+  assert.ok(!js.includes("Your keep day was "));
+  // From Reminder 1 the balance may be paid early (clause 7.2), with "I've paid".
+  assert.match(js, /if \(v\.balance_payable && !v\.balance_received_date\)/);
+  assert.ok(js.includes("Paying early doesn't end your trial"));
 });
 
 test("every page loads the same version of main.css", () => {
