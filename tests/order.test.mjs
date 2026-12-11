@@ -302,7 +302,11 @@ test("the order page words a consumer's value claim (clause 14.2(b)) as a claim,
   assert.doesNotMatch(paid, /warranty|loupes are yours/i);
   // Paid the full price early and not returned in time: closed under 14.2(b), nothing more owed.
   assert.ok(paid.includes("if (v.value_settled_early)"));
-  assert.ok(paid.includes("Under clause 14.2(b) of your terms that is their value, so nothing more is owed on this order."));
+  // ... with the consumer's 14.2(b) rights: a lower value, and a late return refunded under clause 9.
+  assert.ok(paid.includes("Under clause 14.2(b) of your terms we may claim their value: the price, unless you show us it was lower."));
+  assert.ok(paid.includes("If you think their value was lower, reply to our email. "));
+  assert.ok(paid.includes("If the loupes reach us before any court claim, we drop the claim and refund under clause 9 of your terms."));
+  assert.ok(paid.includes("refund the difference, \" + gbp(v.value_refund) + \", to the account your deposit came from within 14 days"));
   // Overdue: the claim is still dropped if the loupes come back first (clause 14.2(b)).
   const overdue = js.slice(js.indexOf("} else if (v.state === 11)"), js.indexOf("} else if (v.balance_received_date)"));
   assert.ok(overdue.includes("if (v.value_claim)"));
@@ -323,7 +327,15 @@ test("the order page never asks a buyer who paid in full early for the balance (
   const seven = js.slice(js.indexOf("function state7(v)"), js.indexOf("function balanceState(v)"));
   assert.ok(seven.includes("v.balance_received_date"));
   assert.ok(seven.includes("you have already paid the full price (your balance reached us on "));
-  assert.ok(seven.includes("we keep what you paid and the order is closed"));
+  // The business wording (7.1(c)) only for a business buyer; a consumer keeps their 14.2(b) rights.
+  assert.ok(seven.includes("the loupes are yours: we keep what you paid and the order is closed (clauses 7.1(c) and 8.4 of your terms)."));
+  assert.ok(seven.includes("v.consumer"));
+  assert.ok(seven.includes("we may keep what you paid as their value (clause 14.2(b) of your terms): \" + PAID_CLAIM_RIGHTS"));
+  assert.ok(js.includes('var PAID_CLAIM_RIGHTS = "the price, unless you show us it was lower. If you think it was, reply to our email. If the loupes reach us before any court claim, we drop the claim and refund under clause 9 of your terms.";'));
+  // Every promise of a refund keeps the damage condition (clauses 9.4 to 9.6): states 5, 6, 7 and 10.
+  assert.ok(js.includes('var REFUND_ALL = "we refund everything you paid, less any deduction for damage we email you about first (clauses 9.4 to 9.6 of your terms)";'));
+  assert.doesNotMatch(js, /refund everything you paid(\.|"|\))/);
+  assert.doesNotMatch(js, /we refund everything you paid \(clause 9\.4/);
   const ten = js.slice(js.indexOf("} else if (v.balance_received_date)"), js.indexOf("} else if (v.keep_day)"));
   assert.ok(ten.includes("the loupes are yours, and nothing more is owed."));
   assert.doesNotMatch(ten, /payBlock|paidPart|is due on/);
@@ -527,4 +539,19 @@ test("the privacy notice covers orders, the signing record, who it is shared wit
   const ordering = privacy.slice(privacy.indexOf("<h2>Ordering your loupes</h2>"), privacy.indexOf("<h2>Cookies and tracking</h2>"));
   assert.doesNotMatch(ordering, /registration number|LED light|billing address/);
   assert.match(privacy, /Last updated: 10 December 2026/);
+});
+
+test("the order page confirms a return notice withdrawn while the trial is paused: never 'post them'", () => {
+  const js = read("js/order-status.js");
+  const fn = js.slice(js.indexOf("function withdrawnState(v)"), js.indexOf("function state5(v)"));
+  assert.ok(fn.includes("that you're keeping your loupes, so your return notice is withdrawn. Please don't post them back."));
+  assert.ok(fn.includes("That is your keep day (clause 7.1(e) of your terms)"));
+  assert.doesNotMatch(fn, /label|post them by|hand the parcel/i);
+  // States 6 and 7 both show it.
+  assert.ok(js.includes("case 6:\n        if (v.notice_withdrawn_date) return withdrawnState(v);"));
+  assert.ok(js.includes("function state7(v) {\n    if (v.notice_withdrawn_date) return withdrawnState(v);"));
+});
+
+test("the order page loads the round-4 script", () => {
+  assert.ok(read("order-status.html").includes("/js/order-status.js?v=20261211d"));
 });

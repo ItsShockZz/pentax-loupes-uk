@@ -830,6 +830,21 @@
       ", or reply to one of our emails, saying you're returning them. Please include your order reference, " + ref + ". We confirm within 1 working day. If you don't hear from us, check your spam folder and email us again.",
     ]);
   }
+  /** Every promise of a refund keeps its condition (clauses 9.4 to 9.6). */
+  var REFUND_ALL = "we refund everything you paid, less any deduction for damage we email you about first (clauses 9.4 to 9.6 of your terms)";
+  /** A consumer who paid in full keeps their clause 14.2(b) rights: a lower value, and a late return still refunded. */
+  var PAID_CLAIM_RIGHTS = "the price, unless you show us it was lower. If you think it was, reply to our email. If the loupes reach us before any court claim, we drop the claim and refund under clause 9 of your terms.";
+
+  /** A return notice withdrawn while the trial was paused for a fault (clause 6.9): no label, the keep day waits. */
+  function withdrawnState(v) {
+    return [
+      el("p", { className: "od-next", text: "You told us on " + v.notice_withdrawn_date + " that you're keeping your loupes, so your return notice is withdrawn. Please don't post them back." }),
+      p("Your trial is paused while we deal with the fault you reported on " + v.pause_start_date + ". Once it's dealt with, we'll email you its new last day. That is your keep day (clause 7.1(e) of your terms), and "
+        + (v.balance_received_date ? "your balance reached us on " + v.balance_received_date + ", so nothing more is owed." : "the balance of " + gbp(v.amounts ? v.amounts.balance : 0) + " is due 7 days after it.")),
+      orderFacts(v),
+    ];
+  }
+
   function state5(v) {
     if (v.trial_paused) {
       return [
@@ -842,7 +857,7 @@
       el("p", { className: "od-next", text: "Delivered on " + v.delivery_day + ". Your trial ends at midnight (UK time) at the end of " + v.trial_end_date + "." }),
       p("If the delivery date looks wrong, tell us within 2 working days of our delivery email."),
       v.balance_received_date
-        ? p("Your balance reached us on " + v.balance_received_date + ". Thank you. Paying early doesn't end your trial: if you return the loupes, we refund everything you paid.")
+        ? p("Your balance reached us on " + v.balance_received_date + ". Thank you. Paying early doesn't end your trial: if you return the loupes, " + REFUND_ALL + ".")
         : p("Keeping them? Do nothing. The balance of " + gbp(v.amounts ? v.amounts.balance : 0) + " will be due on " + v.balance_due_date + "."),
       returnNoticeLine("Returning them? ", String(v.reference)),
       p("Not sure? Send a return notice to be safe. If you then decide to keep them, email us before you post them."),
@@ -865,6 +880,7 @@
   }
 
   function state7(v) {
+    if (v.notice_withdrawn_date) return withdrawnState(v);
     return [
       el("p", { className: "od-next", text: "We emailed your prepaid label on " + v.label_sent_date + ". Please hand the parcel to the courier by " + v.post_by_date + " and keep your proof of posting. If you are a consumer, you have until at least 14 days after the day you told us you were cancelling." }),
       el("p", { className: "bk-body" }, ["Your label: ", outLink(v.label_link, "Download"), ". If our email hasn't reached you, use this link, or tell us and we'll send it again once."]),
@@ -873,8 +889,10 @@
         // Paid in full in the trial (clause 7.2): nothing more can be owed, whatever happens.
         ? [
           el("strong", { text: "Important: " }),
-          "you have already paid the full price (your balance reached us on " + v.balance_received_date + "), so nothing more will be owed. When the loupes reach us, we refund everything you paid (clause 9.4 of your terms). If you haven't handed them to the courier by the end of " + v.final_return_day
-            + ", we keep what you paid and the order is closed (clauses 7.1(c), 8.4 and 14.2(b) of your terms).",
+          "you have already paid the full price (your balance reached us on " + v.balance_received_date + "), so nothing more will be owed. When the loupes reach us, " + REFUND_ALL + ". If you haven't handed them to the courier by the end of " + v.final_return_day
+            + (v.consumer
+              ? ", we may keep what you paid as their value (clause 14.2(b) of your terms): " + PAID_CLAIM_RIGHTS
+              : ", the loupes are yours: we keep what you paid and the order is closed (clauses 7.1(c) and 8.4 of your terms)."),
         ]
         : [
           el("strong", { text: "Important: " }),
@@ -912,7 +930,7 @@
       // Paid in full in the trial (clause 7.2), and the trial has ended: nothing to pay.
       return [
         el("p", { className: "od-next", text: "Your trial ended at midnight (UK time) at the end of " + v.trial_end_date + "." }),
-        p("Your balance reached us on " + v.balance_received_date + ". Thank you: if you sent us a return notice before your trial ended, we'll update this page within 1 working day and refund everything you paid. Otherwise, the loupes are yours, and nothing more is owed."),
+        p("Your balance reached us on " + v.balance_received_date + ". Thank you: if you sent us a return notice before your trial ended, we'll update this page within 1 working day, and when the loupes reach us, " + REFUND_ALL + ". Otherwise, the loupes are yours, and nothing more is owed."),
         orderFacts(v),
       ];
     } else if (v.keep_day) {
@@ -968,10 +986,12 @@
       case 5:
         return state5(v);
       case 6:
+        if (v.notice_withdrawn_date) return withdrawnState(v);
         return [
           el("p", { className: "od-next", text: "We received your return notice, sent on " + v.return_notice_at + ", and confirmed it by email. We'll email you a prepaid return label within 2 working days." }),
-          orderFacts(v),
-        ];
+        ].concat(v.balance_received_date
+          ? [p("Your balance reached us on " + v.balance_received_date + ", so nothing more will be owed. When the loupes reach us, " + REFUND_ALL + ".")]
+          : []).concat([orderFacts(v)]);
       case 7:
         return state7(v);
       case 8:
@@ -991,7 +1011,11 @@
       case 12:
         if (v.value_settled_early) {
           return [
-            el("p", { className: "od-next", text: "Your order is closed. The loupes were not handed to the courier by the end of " + v.final_return_day + ", and you had already paid the full price (your balance reached us on " + v.balance_received_date + "). Under clause 14.2(b) of your terms that is their value, so nothing more is owed on this order." }),
+            el("p", { className: "od-next", text: "Your order is closed. The loupes were not handed to the courier by the end of " + v.final_return_day + ", and you had already paid the full price (your balance reached us on " + v.balance_received_date + "). Under clause 14.2(b) of your terms we may claim their value: the price, unless you show us it was lower."
+              + (v.value_refund
+                ? " You showed us it was lower, " + gbp(v.goods_value) + ": we keep that, and refund the difference, " + gbp(v.value_refund) + ", to the account your deposit came from within 14 days. Nothing more is owed on this order."
+                : " We keep what you paid towards it, so nothing more is owed on this order.") }),
+            p((v.value_refund ? "" : "If you think their value was lower, reply to our email. ") + "If the loupes reach us before any court claim, we drop the claim and refund under clause 9 of your terms."),
             orderFacts(v),
           ];
         }
