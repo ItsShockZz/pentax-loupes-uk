@@ -297,15 +297,36 @@ test("the order page words a consumer's value claim (clause 14.2(b)) as a claim,
   assert.ok(claim.includes("Under clause 14.2(b) of your terms, we are claiming their value"));
   assert.ok(claim.includes("we drop this claim and deal with them under clause 9"));
   assert.doesNotMatch(claim, /balance|keep day|loupes are yours/i);
-  const paid = js.slice(js.indexOf("if (v.value_claim) {"), js.indexOf("Paid in full. Thank you: the loupes are yours."));
+  const paid = js.slice(js.indexOf("case 12:"), js.indexOf("Paid in full. Thank you: the loupes are yours."));
   assert.ok(paid.includes("settles our claim for the value of the loupes (clause 14.2(b) of your terms)"));
   assert.doesNotMatch(paid, /warranty|loupes are yours/i);
+  // Paid the full price early and not returned in time: closed under 14.2(b), nothing more owed.
+  assert.ok(paid.includes("if (v.value_settled_early)"));
+  assert.ok(paid.includes("Under clause 14.2(b) of your terms that is their value, so nothing more is owed on this order."));
+  // Overdue: the claim is still dropped if the loupes come back first (clause 14.2(b)).
+  const overdue = js.slice(js.indexOf("} else if (v.state === 11)"), js.indexOf("} else if (v.balance_received_date)"));
+  assert.ok(overdue.includes("if (v.value_claim)"));
+  assert.ok(overdue.includes("we drop this claim and deal with them under clause 9 of your terms (clause 14.2(b))"));
+  // The amounts: the value claimed and the deposit kept towards it, never a balance.
+  assert.ok(js.includes("Deposit (kept towards the claim) "));
+  assert.ok(js.includes("Value claimed "));
   // The keep day may be today or later (routes (b) and (e) in the trial): never "was".
   assert.ok(js.includes("Your keep day is "));
   assert.ok(!js.includes("Your keep day was "));
   // From Reminder 1 the balance may be paid early (clause 7.2), with "I've paid".
   assert.match(js, /if \(v\.balance_payable && !v\.balance_received_date\)/);
   assert.ok(js.includes("Paying early doesn't end your trial"));
+});
+
+test("the order page never asks a buyer who paid in full early for the balance (states 7 and 10)", () => {
+  const js = read("js/order-status.js");
+  const seven = js.slice(js.indexOf("function state7(v)"), js.indexOf("function balanceState(v)"));
+  assert.ok(seven.includes("v.balance_received_date"));
+  assert.ok(seven.includes("you have already paid the full price (your balance reached us on "));
+  assert.ok(seven.includes("we keep what you paid and the order is closed"));
+  const ten = js.slice(js.indexOf("} else if (v.balance_received_date)"), js.indexOf("} else if (v.keep_day)"));
+  assert.ok(ten.includes("the loupes are yours, and nothing more is owed."));
+  assert.doesNotMatch(ten, /payBlock|paidPart|is due on/);
 });
 
 test("every page loads the same version of main.css", () => {

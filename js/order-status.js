@@ -749,13 +749,17 @@
     ];
   }
 
-  function amountsLine(a) {
+  function amountsLine(a, v) {
+    // A consumer's value claim (clause 14.2(b)): the value claimed, and the deposit kept towards it, never a balance.
+    if (v && v.value_claim && v.goods_value !== null && v.goods_value !== undefined) {
+      return "Price " + gbp(a.price) + " | Deposit (kept towards the claim) " + gbp(a.deposit) + " | Value claimed " + gbp(v.goods_value) + " | No VAT";
+    }
     return "Price " + gbp(a.price) + " | Deposit (50%) " + gbp(a.deposit) + " | Balance (50%) " + gbp(a.balance) + " | No VAT";
   }
 
   function orderFacts(v) {
     var rows = [el("dt", { text: "Order reference" }), el("dd", { text: String(v.reference) }), el("dt", { text: "Your order" }), el("dd", { text: String(v.items || "") })];
-    if (v.amounts) rows.push(el("dt", { text: "Amounts" }), el("dd", { text: amountsLine(v.amounts) }));
+    if (v.amounts) rows.push(el("dt", { text: "Amounts" }), el("dd", { text: amountsLine(v.amounts, v) }));
     return el("dl", { className: "od-list" }, rows);
   }
 
@@ -865,11 +869,18 @@
       el("p", { className: "od-next", text: "We emailed your prepaid label on " + v.label_sent_date + ". Please hand the parcel to the courier by " + v.post_by_date + " and keep your proof of posting. If you are a consumer, you have until at least 14 days after the day you told us you were cancelling." }),
       el("p", { className: "bk-body" }, ["Your label: ", outLink(v.label_link, "Download"), ". If our email hasn't reached you, use this link, or tell us and we'll send it again once."]),
       p("Before you post: clean the loupes as the care instructions say; put everything back in the case; pack it in a sturdy, padded box (never a bag or envelope); photograph each lens and prism, the frame and hinges, every item and the sealed box. Use only our label, and don't send the loupes to our registered office."),
-      el("p", { className: "bk-body" }, [
-        el("strong", { text: "Important: " }),
-        "if you haven't handed the loupes to the courier by the end of " + v.final_return_day + ", you'll owe the balance of " + gbp(v.amounts ? v.amounts.balance : 0)
-          + ". If you are a consumer who has cancelled, we may instead claim the loupes' value, up to that amount (clauses 7.1(c), 8.4 and 14.2(b) of your terms).",
-      ]),
+      el("p", { className: "bk-body" }, v.balance_received_date
+        // Paid in full in the trial (clause 7.2): nothing more can be owed, whatever happens.
+        ? [
+          el("strong", { text: "Important: " }),
+          "you have already paid the full price (your balance reached us on " + v.balance_received_date + "), so nothing more will be owed. When the loupes reach us, we refund everything you paid (clause 9.4 of your terms). If you haven't handed them to the courier by the end of " + v.final_return_day
+            + ", we keep what you paid and the order is closed (clauses 7.1(c), 8.4 and 14.2(b) of your terms).",
+        ]
+        : [
+          el("strong", { text: "Important: " }),
+          "if you haven't handed the loupes to the courier by the end of " + v.final_return_day + ", you'll owe the balance of " + gbp(v.amounts ? v.amounts.balance : 0)
+            + ". If you are a consumer who has cancelled, we may instead claim the loupes' value, up to that amount (clauses 7.1(c), 8.4 and 14.2(b) of your terms).",
+        ]),
       orderFacts(v),
     ];
   }
@@ -893,6 +904,16 @@
       lead = [
         el("p", { className: "od-next", text: "Your payment of " + gbp(v.amount_due) + " was due on " + v.due_date + " and we haven't received it yet." }),
         p("If you've paid, press \"I've paid\". If not, please pay today, or reply to our email if something is wrong. We don't claim interest. Clause 11 of your terms explains what happens if a payment stays unpaid."),
+      ];
+      if (v.value_claim) {
+        lead.push(p("If the loupes reach us before we start a court claim, we drop this claim and deal with them under clause 9 of your terms (clause 14.2(b))."));
+      }
+    } else if (v.balance_received_date) {
+      // Paid in full in the trial (clause 7.2), and the trial has ended: nothing to pay.
+      return [
+        el("p", { className: "od-next", text: "Your trial ended at midnight (UK time) at the end of " + v.trial_end_date + "." }),
+        p("Your balance reached us on " + v.balance_received_date + ". Thank you: if you sent us a return notice before your trial ended, we'll update this page within 1 working day and refund everything you paid. Otherwise, the loupes are yours, and nothing more is owed."),
+        orderFacts(v),
       ];
     } else if (v.keep_day) {
       lead = [el("p", { className: "od-next", text: "Your keep day is " + v.keep_day + " (clause " + v.keep_route + " of your terms). At the end of that day the loupes are yours, and the balance of " + gbp(balance) + " is due on " + v.balance_due_date + "." })];
@@ -968,6 +989,12 @@
       case 11:
         return balanceState(v);
       case 12:
+        if (v.value_settled_early) {
+          return [
+            el("p", { className: "od-next", text: "Your order is closed. The loupes were not handed to the courier by the end of " + v.final_return_day + ", and you had already paid the full price (your balance reached us on " + v.balance_received_date + "). Under clause 14.2(b) of your terms that is their value, so nothing more is owed on this order." }),
+            orderFacts(v),
+          ];
+        }
         if (v.value_claim) {
           return [
             el("p", { className: "od-next", text: "Your payment reached us. Thank you: that settles our claim for the value of the loupes (clause 14.2(b) of your terms), and nothing more is owed on this order." }),
