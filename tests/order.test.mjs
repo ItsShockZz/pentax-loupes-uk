@@ -552,8 +552,8 @@ test("the order page confirms a return notice withdrawn while the trial is pause
   assert.ok(js.includes("function state7(v) {\n    if (v.notice_withdrawn_date) return withdrawnState(v);"));
 });
 
-test("the order page loads the round-5 script", () => {
-  assert.ok(read("order-status.html").includes("/js/order-status.js?v=20261211e"));
+test("the order page loads the round-6 script", () => {
+  assert.ok(read("order-status.html").includes("/js/order-status.js?v=20261211f"));
 });
 
 test("a consumer's label (state 7) gives their final return day and a value claim, never the balance or 7.1(c)", () => {
@@ -574,4 +574,14 @@ test("state 10 once kept at the trial's end: the loupes are theirs, and when the
   assert.ok(fn.includes('"Your trial ended on " + v.kept_trial_end + " and the loupes are yours."'));
   assert.ok(fn.includes('"We emailed you the balance invoice on " + v.balance_invoice_sent_date + "; " + gbp(balance) + " is due on " + v.balance_due_date + "."'));
   assert.doesNotMatch(fn, /If you sent us a return notice/);
+});
+
+test("state 1 says \"Next: we email you the deposit invoice\" only until it has been sent", () => {
+  const js = read("js/order-status.js");
+  const start = js.indexOf("v.deposit_invoice_date && v.deposit_due_date");
+  const branch = js.slice(start, js.indexOf("];", start));
+  // The invoice's dates when it has gone; the "Next" line only otherwise.
+  assert.ok(branch.indexOf('"Deposit invoice sent: "') < branch.indexOf('"Next: we email you the deposit invoice.'));
+  assert.ok(branch.includes(': el("p", { className: "od-next", text: "Next: we email you the deposit invoice.'));
+  assert.equal(js.split("Next: we email you the deposit invoice.").length - 1, 1);
 });

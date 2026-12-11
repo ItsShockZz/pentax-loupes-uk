@@ -790,10 +790,10 @@
       }),
       el("dl", { className: "od-list" }, [el("dt", { text: "Your order" }), el("dd", { text: String(v.items || "") })]),
       v.amounts ? el("p", { className: "od-amounts", text: amountsLine(a) }) : null,
-      el("p", { className: "od-next", text: "Next: we email you the deposit invoice. Please pay the deposit within 7 days of the invoice date." }),
+      // Once the invoice has gone, only its date and the day to pay by: never "Next: we email you the deposit invoice".
       v.deposit_invoice_date && v.deposit_due_date
         ? el("p", { className: "bk-body od-invoice-sent", text: "Deposit invoice sent: " + v.deposit_invoice_date + ". Please pay by: " + v.deposit_due_date + "." })
-        : null,
+        : el("p", { className: "od-next", text: "Next: we email you the deposit invoice. Please pay the deposit within 7 days of the invoice date." }),
     ];
     return parts.concat([payBlock(v, v.amounts ? a.deposit : null), paidPart(), el("p", { className: "bk-body" }, [
       "You can cancel free of charge at any time before we send your loupes. Just email ", mailLink(SUPPORT_EMAIL), ".",
