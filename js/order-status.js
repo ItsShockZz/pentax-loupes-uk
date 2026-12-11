@@ -882,7 +882,13 @@
   function state7(v) {
     if (v.notice_withdrawn_date) return withdrawnState(v);
     return [
-      el("p", { className: "od-next", text: "We emailed your prepaid label on " + v.label_sent_date + ". Please hand the parcel to the courier by " + v.post_by_date + " and keep your proof of posting. If you are a consumer, you have until at least 14 days after the day you told us you were cancelling." }),
+      el("p", {
+        className: "od-next",
+        text: "We emailed your prepaid label on " + v.label_sent_date + ". Please hand the parcel to the courier by " + v.post_by_date + " and keep your proof of posting. "
+          + (v.consumer
+            ? "Your final return day is " + v.final_return_day + " (clauses 8.4 and 14.2(a) of your terms)."
+            : "If you are a consumer, you have until at least 14 days after the day you told us you were cancelling."),
+      }),
       el("p", { className: "bk-body" }, ["Your label: ", outLink(v.label_link, "Download"), ". If our email hasn't reached you, use this link, or tell us and we'll send it again once."]),
       p("Before you post: clean the loupes as the care instructions say; put everything back in the case; pack it in a sturdy, padded box (never a bag or envelope); photograph each lens and prism, the frame and hinges, every item and the sealed box. Use only our label, and don't send the loupes to our registered office."),
       el("p", { className: "bk-body" }, v.balance_received_date
@@ -894,11 +900,20 @@
               ? ", we may keep what you paid as their value (clause 14.2(b) of your terms): " + PAID_CLAIM_RIGHTS
               : ", the loupes are yours: we keep what you paid and the order is closed (clauses 7.1(c) and 8.4 of your terms)."),
         ]
-        : [
-          el("strong", { text: "Important: " }),
-          "if you haven't handed the loupes to the courier by the end of " + v.final_return_day + ", you'll owe the balance of " + gbp(v.amounts ? v.amounts.balance : 0)
-            + ". If you are a consumer who has cancelled, we may instead claim the loupes' value, up to that amount (clauses 7.1(c), 8.4 and 14.2(b) of your terms).",
-        ]),
+        : v.consumer
+          // A consumer who cancelled (clause 14): no 7.1(c), and what we may claim is the loupes' value, never "the balance".
+          ? [
+            el("strong", { text: "Important: " }),
+            "if you haven't handed the loupes to the courier by the end of " + v.final_return_day + ", we may claim their value (clause 14.2(b) of your terms): the price"
+              + (v.amounts ? ", " + gbp(v.amounts.price) : "") + ", unless you show us it was lower. We would keep your deposit"
+              + (v.amounts ? " of " + gbp(v.amounts.deposit) : "") + " towards it, so up to " + gbp(v.amounts ? v.amounts.balance : 0)
+              + " would be due 7 days after that day. If the loupes reach us before any court claim, we drop the claim and deal with them under clause 9 of your terms.",
+          ]
+          : [
+            el("strong", { text: "Important: " }),
+            "if you haven't handed the loupes to the courier by the end of " + v.final_return_day + ", you'll owe the balance of " + gbp(v.amounts ? v.amounts.balance : 0)
+              + ". If you are a consumer who has cancelled, we may instead claim the loupes' value, up to that amount (clauses 7.1(c), 8.4 and 14.2(b) of your terms).",
+          ]),
       orderFacts(v),
     ];
   }
@@ -935,6 +950,14 @@
       ];
     } else if (v.keep_day) {
       lead = [el("p", { className: "od-next", text: "Your keep day is " + v.keep_day + " (clause " + v.keep_route + " of your terms). At the end of that day the loupes are yours, and the balance of " + gbp(balance) + " is due on " + v.balance_due_date + "." })];
+    } else if (v.kept_trial_end) {
+      // Kept when the trial ended (clause 7.1(a)): no "if you sent us a return notice" once staff have checked.
+      lead = [
+        el("p", { className: "od-next", text: "Your trial ended on " + v.kept_trial_end + " and the loupes are yours." }),
+        p(v.balance_invoice_sent_date
+          ? "We emailed you the balance invoice on " + v.balance_invoice_sent_date + "; " + gbp(balance) + " is due on " + v.balance_due_date + "."
+          : "We'll email you the balance invoice by the end of the next working day; " + gbp(balance) + " is due on " + v.balance_due_date + "."),
+      ];
     } else {
       lead = [
         el("p", { className: "od-next", text: "Your trial ended at midnight (UK time) at the end of " + v.trial_end_date + "." }),

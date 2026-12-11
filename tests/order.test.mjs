@@ -552,6 +552,26 @@ test("the order page confirms a return notice withdrawn while the trial is pause
   assert.ok(js.includes("function state7(v) {\n    if (v.notice_withdrawn_date) return withdrawnState(v);"));
 });
 
-test("the order page loads the round-4 script", () => {
-  assert.ok(read("order-status.html").includes("/js/order-status.js?v=20261211d"));
+test("the order page loads the round-5 script", () => {
+  assert.ok(read("order-status.html").includes("/js/order-status.js?v=20261211e"));
+});
+
+test("a consumer's label (state 7) gives their final return day and a value claim, never the balance or 7.1(c)", () => {
+  const js = read("js/order-status.js");
+  const fn = js.slice(js.indexOf("function state7(v)"), js.indexOf("function balanceState(v)"));
+  assert.ok(fn.includes('"Your final return day is " + v.final_return_day + " (clauses 8.4 and 14.2(a) of your terms)."'));
+  const consumer = fn.slice(fn.indexOf(": v.consumer"), fn.indexOf("you'll owe the balance of"));
+  assert.ok(consumer.length > 100);
+  assert.ok(consumer.includes("we may claim their value (clause 14.2(b) of your terms): the price"));
+  // What the buyer reads (the code's comments aside).
+  assert.doesNotMatch(consumer.replace(/\/\/.*$/gm, ""), /7\.1\(c\)|the balance/);
+});
+
+test("state 10 once kept at the trial's end: the loupes are theirs, and when the balance invoice went", () => {
+  const js = read("js/order-status.js");
+  const start = js.indexOf("} else if (v.kept_trial_end) {");
+  const fn = js.slice(start, js.indexOf("} else {", start)).replace(/\/\/.*$/gm, "");
+  assert.ok(fn.includes('"Your trial ended on " + v.kept_trial_end + " and the loupes are yours."'));
+  assert.ok(fn.includes('"We emailed you the balance invoice on " + v.balance_invoice_sent_date + "; " + gbp(balance) + " is due on " + v.balance_due_date + "."'));
+  assert.doesNotMatch(fn, /If you sent us a return notice/);
 });
